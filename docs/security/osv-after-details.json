@@ -1,0 +1,46 @@
+{
+  "GHSA-549f-4rpc-3rw9": {
+    "summary": "Spring Framework Cross-site Scripting via EscapedErrors",
+    "severity": "Medium",
+    "score": 6.1,
+    "aliases": [
+      "CVE-2026-59281"
+    ],
+    "fixes": [
+      "7.0.9"
+    ]
+  },
+  "GHSA-9qf2-26p9-2q2q": {
+    "summary": "Spring Framework Header Predicate Bypass in WebFlux Functional Endpoints",
+    "severity": "Critical",
+    "score": 9.8,
+    "aliases": [
+      "CVE-2026-47892"
+    ],
+    "fixes": [
+      "7.0.9"
+    ]
+  },
+  "GHSA-j9f9-w8pj-32f8": {
+    "summary": "Spring Framework Server Sent Event stream corruption while rendering fragments",
+    "severity": "Critical",
+    "score": 9.8,
+    "aliases": [
+      "CVE-2026-47890"
+    ],
+    "fixes": [
+      "7.0.9"
+    ]
+  },
+  "GHSA-pc63-qcmh-9cmg": {
+    "summary": "Spring Framework Improper Path Limitation in XsltView",
+    "severity": "Critical",
+    "score": 9.8,
+    "aliases": [
+      "CVE-2026-47884"
+    ],
+    "fixes": [
+      "7.0.9"
+    ]
+  }
+}

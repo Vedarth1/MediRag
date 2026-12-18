@@ -12,5 +12,6 @@ public class BookingRequest {
     @NotNull(message = "Slot ID is required")
     private Long slotId;
 
+    @jakarta.validation.constraints.Size(max = 1000)
     private String notes;
 }

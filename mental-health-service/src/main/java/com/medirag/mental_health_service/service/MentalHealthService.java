@@ -60,16 +60,17 @@ public class MentalHealthService {
         Long userId = extractUserId(authHeader);
 
         // Verify session belongs to this user
-        ChatSession session = sessionRepository.findByIdAndUserId(sessionId, userId)
+        ChatSession session = sessionRepository.findOwnedForUpdate(sessionId, userId)
                 .orElseThrow(() -> new RuntimeException("Chat session not found"));
 
         if (!session.getIsActive()) {
             throw new RuntimeException("This chat session has been closed");
         }
 
-        // Load full conversation history for context
-        List<ChatMessage> history = messageRepository
-                .findBySessionIdOrderBySentAtAsc(sessionId);
+        // Only recent messages enter the provider context; count separately for the API response.
+        List<ChatMessage> history = new java.util.ArrayList<>(messageRepository.findTop12BySessionIdOrderBySentAtDescIdDesc(sessionId));
+        java.util.Collections.reverse(history);
+        long messageCount = messageRepository.countBySessionId(sessionId);
 
         // Call OpenAI with history + new message
         String aiReply = openAIChatService.chat(history, userMessage);
@@ -98,8 +99,15 @@ public class MentalHealthService {
                 .sessionId(sessionId)
                 .userMessage(toMessageResponse(savedUser))
                 .assistantReply(toMessageResponse(savedAssistant))
-                .totalMessages(history.size() + 2)  // history + user + assistant
+                .totalMessages(Math.toIntExact(messageCount + 2))  // history + user + assistant
                 .build();
+    }
+
+    @Transactional
+    public void deleteSession(Long sessionId, String authHeader) {
+        ChatSession session = sessionRepository.findOwnedForUpdate(sessionId, extractUserId(authHeader))
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+        sessionRepository.delete(session);
     }
 
     // ── Get All Sessions ────────────────────────────────────────────────────

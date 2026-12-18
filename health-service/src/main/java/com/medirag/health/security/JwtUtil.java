@@ -19,6 +19,10 @@ public class JwtUtil {
         this.secretKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 
+    public String extractTokenId(String token) {
+        return parseClaims(token).getId();
+    }
+
     public String extractEmail(String token) {
         return parseClaims(token).getSubject();
     }

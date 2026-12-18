@@ -29,6 +29,27 @@ public class DiagnosticController {
                 .body(diagnosticService.uploadScan(file, scanType, authHeader));
     }
 
+    @GetMapping("/documents")
+    public ResponseEntity<PageResponse<ScanUploadResponse>> documents(
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @RequestHeader("Authorization") String authHeader) {
+        return ResponseEntity.ok(PageResponse.from(diagnosticService.listDocuments(status, page, size, authHeader)));
+    }
+
+    @GetMapping("/{scanId}/status")
+    public ResponseEntity<ScanUploadResponse> status(@PathVariable Long scanId,
+            @RequestHeader("Authorization") String authHeader) {
+        return ResponseEntity.ok(diagnosticService.getStatus(scanId, authHeader));
+    }
+
+    @PostMapping("/{scanId}/retry")
+    public ResponseEntity<ScanUploadResponse> retry(@PathVariable Long scanId,
+            @RequestHeader("Authorization") String authHeader) {
+        return ResponseEntity.accepted().body(diagnosticService.retry(scanId, authHeader));
+    }
+
     // GET /api/diagnostics/my
     @GetMapping("/my")
     public ResponseEntity<List<ScanUploadResponse>> myScans(
@@ -50,6 +71,13 @@ public class DiagnosticController {
             @PathVariable Long scanId,
             @RequestHeader("Authorization") String authHeader) {
         return ResponseEntity.ok(diagnosticService.getPresignedUrl(scanId, authHeader));
+    }
+
+    @DeleteMapping("/{scanId}")
+    public ResponseEntity<Void> deleteScan(@PathVariable Long scanId,
+            @RequestHeader("Authorization") String authHeader) {
+        diagnosticService.requestScanDeletion(scanId, authHeader);
+        return ResponseEntity.accepted().build();
     }
 
     @GetMapping("/health")

@@ -12,6 +12,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Map;
 
 /**
@@ -62,10 +63,10 @@ public class EmbeddingClient {
             return extractSingleEmbedding(response);
 
         } catch (RestClientException e) {
-            log.error("embedding-service call failed for /embed: {}", e.getMessage());
+            log.error("embedding-service call failed for /embed");
             return null;
         } catch (Exception e) {
-            log.error("Unexpected error generating embedding: {}", e.getMessage(), e);
+            log.error("Unexpected error generating embedding");
             return null;
         }
     }
@@ -84,6 +85,15 @@ public class EmbeddingClient {
             return null;
         }
 
+        if (texts.size() > 64) {
+            List<float[]> all = new ArrayList<>();
+            for (int i = 0; i < texts.size(); i += 64) {
+                List<float[]> batch = embedBatch(texts.subList(i, Math.min(i + 64, texts.size())));
+                if (batch == null) return null;
+                all.addAll(batch);
+            }
+            return all;
+        }
         try {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
@@ -95,14 +105,14 @@ public class EmbeddingClient {
                     embeddingServiceUrl + "/embed/batch", entity, Map.class
             );
 
-            return extractBatchEmbeddings(response);
+            List<float[]> results = extractBatchEmbeddings(response);
+            return results != null && results.size() == texts.size() ? results : null;
 
         } catch (RestClientException e) {
-            log.error("embedding-service call failed for /embed/batch ({} texts): {}",
-                    texts.size(), e.getMessage());
+            log.error("embedding-service call failed for /embed/batch ( texts)");
             return null;
         } catch (Exception e) {
-            log.error("Unexpected error generating batch embeddings: {}", e.getMessage(), e);
+            log.error("Unexpected error generating batch embeddings");
             return null;
         }
     }
@@ -133,11 +143,11 @@ public class EmbeddingClient {
     private float[] extractSingleEmbedding(ResponseEntity<Map> response) {
         Map<String, Object> body = response.getBody();
         if (body == null || !body.containsKey("embedding")) {
-            log.error("embedding-service response missing 'embedding' field: {}", body);
+            log.error("embedding-service response missing 'embedding' field");
             return null;
         }
 
-        List<Double> raw = (List<Double>) body.get("embedding");
+        List<Number> raw = (List<Number>) body.get("embedding");
         return toFloatArray(raw);
     }
 
@@ -145,23 +155,22 @@ public class EmbeddingClient {
     private List<float[]> extractBatchEmbeddings(ResponseEntity<Map> response) {
         Map<String, Object> body = response.getBody();
         if (body == null || !body.containsKey("embeddings")) {
-            log.error("embedding-service response missing 'embeddings' field: {}", body);
+            log.error("embedding-service response missing 'embeddings' field");
             return null;
         }
 
-        List<List<Double>> raw = (List<List<Double>>) body.get("embeddings");
+        List<List<Number>> raw = (List<List<Number>>) body.get("embeddings");
         return raw.stream().map(this::toFloatArray).toList();
     }
 
-    private float[] toFloatArray(List<Double> raw) {
+    private float[] toFloatArray(List<Number> raw) {
         if (raw.size() != EMBEDDING_DIMENSION) {
-            log.warn("Expected {}-dim embedding but got {} — model mismatch between " +
-                    "embedding-service and KnowledgeChunk.embedding column?",
-                    EMBEDDING_DIMENSION, raw.size());
+            throw new IllegalArgumentException("Unexpected embedding dimension");
         }
         float[] result = new float[raw.size()];
         for (int i = 0; i < raw.size(); i++) {
             result[i] = raw.get(i).floatValue();
+            if (!Float.isFinite(result[i])) throw new IllegalArgumentException("Invalid embedding value");
         }
         return result;
     }

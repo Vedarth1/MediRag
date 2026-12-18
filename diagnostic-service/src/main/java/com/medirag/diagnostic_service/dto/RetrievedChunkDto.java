@@ -13,6 +13,7 @@ import lombok.*;
 public class RetrievedChunkDto {
     private Long   chunkId;
     private String sourceTitle;
+    private String sourceUrl;
     private String sourceType;
     private String content;
     private double similarityScore;

@@ -21,7 +21,7 @@ public class AppointmentController {
     // POST /api/appointments/doctors — doctor registers their profile
     @PostMapping("/doctors")
     public ResponseEntity<DoctorResponse> registerDoctor(
-            @RequestBody DoctorProfileRequest request,
+            @jakarta.validation.Valid @RequestBody DoctorProfileRequest request,
             @RequestHeader("Authorization") String authHeader) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(appointmentService.registerDoctor(request, authHeader));
@@ -67,7 +67,7 @@ public class AppointmentController {
     // POST /api/appointments/slots
     @PostMapping("/slots")
     public ResponseEntity<SlotResponse> createSlot(
-            @RequestBody CreateSlotRequest request,
+            @jakarta.validation.Valid @RequestBody CreateSlotRequest request,
             @RequestHeader("Authorization") String authHeader) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(appointmentService.createSlot(request, authHeader));
@@ -89,7 +89,7 @@ public class AppointmentController {
     @PutMapping("/slots/{slotId}")
     public ResponseEntity<SlotResponse> updateSlot(
             @PathVariable Long slotId,
-            @RequestBody CreateSlotRequest request,
+            @jakarta.validation.Valid @RequestBody CreateSlotRequest request,
             @RequestHeader("Authorization") String authHeader) {
 
         SlotResponse response = appointmentService.updateSlot(slotId, request, authHeader);

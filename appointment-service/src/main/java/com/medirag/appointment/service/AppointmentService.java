@@ -127,8 +127,11 @@ public class AppointmentService {
                 .orElseThrow(() -> new RuntimeException("Slot not found"));
         
         // 3. Validate slot
+        if (slot.getSlotTime().isBefore(java.time.LocalDateTime.now())) {
+            throw new IllegalArgumentException("Slot has expired");
+        }
         if (slot.getIsBooked()) {
-            throw new RuntimeException("This slot is already booked");
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "Slot is already booked");
         }
 
         if (!slot.getDoctor().getId().equals(request.getDoctorId())) {
@@ -154,7 +157,7 @@ public class AppointmentService {
         invalidateDoctorCache(slot.getDoctor().getSpecialization());
 
         // 6. Send confirmation email asynchronously (non-blocking)
-        emailService.sendBookingConfirmation(saved);
+        afterCommit(() -> emailService.sendBookingConfirmation(saved));
 
         return toAppointmentResponse(saved);
     }
@@ -177,7 +180,7 @@ public class AppointmentService {
         String token = authHeader.replace("Bearer ", "");
         Long patientId = jwtUtil.extractUserId(token);
 
-        Appointment appointment = appointmentRepository.findById(appointmentId)
+        Appointment appointment = appointmentRepository.findByIdForUpdate(appointmentId)
                 .orElseThrow(() -> new RuntimeException("Appointment not found"));
 
         // Patients can only cancel their own appointments
@@ -185,16 +188,21 @@ public class AppointmentService {
             throw new RuntimeException("Not authorised to cancel this appointment");
         }
 
+        if (appointment.getStatus() == Appointment.Status.CANCELLED) {
+            return toAppointmentResponse(appointment);
+        }
+
         // Free up the slot again
-        appointment.getSlot().setIsBooked(false);
-        timeSlotRepository.save(appointment.getSlot());
+        TimeSlot slot = timeSlotRepository.findByIdForUpdate(appointment.getSlot().getId())
+                .orElseThrow();
+        slot.setIsBooked(false);
 
         appointment.setStatus(Appointment.Status.CANCELLED);
         Appointment saved = appointmentRepository.save(appointment);
 
         // Invalidate cache and send email
         invalidateDoctorCache(appointment.getDoctor().getSpecialization());
-        emailService.sendCancellationNotice(saved);
+        afterCommit(() -> emailService.sendCancellationNotice(saved));
 
         return toAppointmentResponse(saved);
     }
@@ -207,13 +215,13 @@ public class AppointmentService {
         String token = authHeader.replace("Bearer ", "");
 
         String role = jwtUtil.extractRole(token);
-        Long doctorId = jwtUtil.extractUserId(token);
+        String doctorEmail = jwtUtil.extractEmail(token);
 
         if (!"DOCTOR".equals(role)) {
             throw new RuntimeException("Only doctors can create slots");
         }
 
-        Doctor doctor = doctorRepository.findById(doctorId)
+        Doctor doctor = doctorRepository.findByEmail(doctorEmail)
                 .orElseThrow(() -> new RuntimeException("Doctor not found"));
 
         TimeSlot slot = TimeSlot.builder()
@@ -239,16 +247,16 @@ public class AppointmentService {
         String token = authHeader.replace("Bearer ", "");
 
         String role = jwtUtil.extractRole(token);
-        Long doctorId = jwtUtil.extractUserId(token);
+        String doctorEmail = jwtUtil.extractEmail(token);
 
         if (!"DOCTOR".equals(role)) {
             throw new RuntimeException("Only doctors can delete slots");
         }
 
-        TimeSlot slot = timeSlotRepository.findById(slotId)
+        TimeSlot slot = timeSlotRepository.findByIdForUpdate(slotId)
                 .orElseThrow(() -> new RuntimeException("Slot not found"));
 
-        if (!slot.getDoctor().getId().equals(doctorId)) {
+        if (!slot.getDoctor().getEmail().equals(doctorEmail)) {
             throw new RuntimeException("You can delete only your slots");
         }
 
@@ -267,7 +275,7 @@ public class AppointmentService {
         String token = authHeader.replace("Bearer ", "");
 
         String role = jwtUtil.extractRole(token);
-        Long doctorId = jwtUtil.extractUserId(token);
+        String doctorEmail = jwtUtil.extractEmail(token);
 
         // 🔐 Only doctor allowed
         if (!"DOCTOR".equals(role)) {
@@ -275,11 +283,11 @@ public class AppointmentService {
         }
 
         // 📌 Fetch slot
-        TimeSlot slot = timeSlotRepository.findById(slotId)
+        TimeSlot slot = timeSlotRepository.findByIdForUpdate(slotId)
                 .orElseThrow(() -> new RuntimeException("Slot not found"));
 
         // 🔐 Ensure doctor owns this slot
-        if (!slot.getDoctor().getId().equals(doctorId)) {
+        if (!slot.getDoctor().getEmail().equals(doctorEmail)) {
             throw new RuntimeException("You can update only your slots");
         }
 
@@ -298,6 +306,13 @@ public class AppointmentService {
                 .slotTime(updated.getSlotTime())
                 .isBooked(updated.getIsBooked())
                 .build();
+    }
+
+    private void afterCommit(Runnable action) {
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override public void afterCommit() { action.run(); }
+                });
     }
 
     // ── Cache invalidation ──────────────────────────────────────────────────

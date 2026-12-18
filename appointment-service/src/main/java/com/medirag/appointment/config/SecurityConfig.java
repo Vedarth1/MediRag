@@ -3,6 +3,7 @@ package com.medirag.appointment.config;
 import com.medirag.appointment.security.JwtAuthFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.HttpMethod;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -25,9 +26,8 @@ public class SecurityConfig {
             .sessionManagement(s ->
                 s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
+                .requestMatchers(HttpMethod.GET, "/api/appointments/doctors", "/api/appointments/slots/**").permitAll()
                 .requestMatchers(
-                    "/api/appointments/doctors",
-                    "/api/appointments/slots/**",
                     "/api/appointments/health",
                     "/actuator/health",
                     "/swagger-ui.html",

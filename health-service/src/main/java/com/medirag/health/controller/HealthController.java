@@ -23,7 +23,7 @@ public class HealthController {
     // POST /api/health/profile — create or update
     @PostMapping("/profile")
     public ResponseEntity<HealthProfileResponse> saveProfile(
-            @RequestBody HealthProfileRequest request,
+            @Valid @RequestBody HealthProfileRequest request,
             @RequestHeader("Authorization") String authHeader) {
         return ResponseEntity.ok(healthService.saveProfile(request, authHeader));
     }
@@ -66,6 +66,12 @@ public class HealthController {
     public ResponseEntity<List<MealPlanResponse>> getMealPlans(
             @RequestHeader("Authorization") String authHeader) {
         return ResponseEntity.ok(healthService.getMealPlans(authHeader));
+    }
+
+    @DeleteMapping("/my-data")
+    public ResponseEntity<Void> deleteMyData(@RequestHeader("Authorization") String authHeader) {
+        healthService.deleteMyData(authHeader);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/health")

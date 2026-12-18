@@ -1,0 +1,12 @@
+# Existing deployments only: set MINIO_IMAGE to a vetted compatible image and use original volume/project name.
+services:
+  minio:
+    image: ${MINIO_IMAGE:?Provide your vetted existing MinIO-compatible image}
+    command: [server, /data, --console-address, ':9001']
+    environment: !override
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+    volumes: !override
+      - minio_data:/data
+volumes:
+  minio_data:

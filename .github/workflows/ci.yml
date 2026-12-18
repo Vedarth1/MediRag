@@ -1,0 +1,77 @@
+name: MediRAG verification
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  java:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [auth-service, appointment-service, health-service, mental-health-service, diagnostic-service, gateway]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: medirag
+          POSTGRES_PASSWORD: synthetic-ci-postgres
+          POSTGRES_DB: medirag_db
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U medirag -d medirag_db" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      POSTGRES_PASSWORD: synthetic-ci-postgres
+      REDIS_PASSWORD: ''
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/medirag_db?currentSchema=auth
+      SPRING_DATA_REDIS_HOST: localhost
+      OPENAI_API_KEY: ''
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Generate ephemeral test signing key
+        run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - name: Prepare synthetic test schema
+        run: docker exec '${{ job.services.postgres.id }}' psql -U medirag -d medirag_db -c 'CREATE SCHEMA IF NOT EXISTS auth;'
+      - name: Compile and test
+        working-directory: ${{ matrix.service }}
+        run: mvn -B verify
+  embedding:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU dependencies
+        working-directory: embedding-service
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
+          python -m pip install -r requirements.txt
+      - name: Test API contract
+        working-directory: embedding-service
+        run: python -m unittest -v test_api
+  dependency-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Scan source and dependency manifests
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          ignore-unfixed: false

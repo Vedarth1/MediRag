@@ -11,7 +11,10 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
+import java.util.List;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.security.access.AccessDeniedException;
 
 @Service
 @RequiredArgsConstructor
@@ -21,12 +24,19 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final StringRedisTemplate redisTemplate;
+    private final String dummyPasswordHash = new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(12)
+            .encode(java.util.UUID.randomUUID().toString());
 
     public AuthResponse register(RegisterRequest request) {
+        validatePasswordLength(request.getPassword());
+
+        if (!"PATIENT".equalsIgnoreCase(request.getRole())) {
+            throw new AccessDeniedException("Privileged accounts require administrator provisioning");
+        }
 
         // 1. Check if email already exists
         if (userRepository.existsByEmail(request.getEmail())) {
-            throw new RuntimeException("Email already registered: " + request.getEmail());
+            throw new RuntimeException("Email already registered");
         }
 
         // 2. Build and save the user (password is hashed here)
@@ -35,7 +45,7 @@ public class AuthService {
                 .password(passwordEncoder.encode(request.getPassword()))
                 .firstName(request.getFirstName())
                 .lastName(request.getLastName())
-                .role(User.Role.valueOf(request.getRole().toUpperCase()))
+                .role(User.Role.PATIENT)
                 .build();
 
         User saved = userRepository.save(user);
@@ -46,8 +56,8 @@ public class AuthService {
         // 4. Store token in Redis (key = "jwt:<email>", TTL = 24h)
         redisTemplate.opsForValue().set(
                 "jwt:" + saved.getEmail(),
-                token,
-                24, TimeUnit.HOURS
+                jwtUtil.extractTokenId(token),
+                Duration.ofMillis(jwtUtil.getExpirationMs())
         );
 
         return AuthResponse.builder()
@@ -55,19 +65,26 @@ public class AuthService {
                 .email(saved.getEmail())
                 .firstName(saved.getFirstName())
                 .role(saved.getRole().name())
-                .expiresIn(86400000L)
+                .expiresIn(jwtUtil.getExpirationMs())
                 .build();
     }
 
     public AuthResponse login(LoginRequest request) {
+        validatePasswordLength(request.getPassword());
+        String emailKey = loginRateKey(request.getEmail());
+        var limitScript = new DefaultRedisScript<Long>(
+                "local n=redis.call('INCR', KEYS[1]); if n==1 then redis.call('EXPIRE', KEYS[1], 60) end; return n", Long.class);
+        Long attempts = redisTemplate.execute(limitScript, List.of("login-attempt:" + emailKey));
+        if (attempts == null || attempts > 5) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS);
+        }
 
         // 1. Find user by email
-        User user = userRepository.findByEmail(request.getEmail())
-                .orElseThrow(() -> new RuntimeException("Invalid email or password"));
-
-        // 2. Verify password against BCrypt hash
-        if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
-            throw new RuntimeException("Invalid email or password");
+        User user = userRepository.findByEmail(request.getEmail()).orElse(null);
+        String hash = user == null ? dummyPasswordHash : user.getPassword();
+        boolean validPassword = passwordEncoder.matches(request.getPassword(), hash);
+        if (!validPassword || user == null) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED);
         }
 
         // 3. Generate new JWT
@@ -76,8 +93,8 @@ public class AuthService {
         // 4. Store/refresh in Redis
         redisTemplate.opsForValue().set(
                 "jwt:" + user.getEmail(),
-                token,
-                24, TimeUnit.HOURS
+                jwtUtil.extractTokenId(token),
+                Duration.ofMillis(jwtUtil.getExpirationMs())
         );
 
         return AuthResponse.builder()
@@ -85,12 +102,31 @@ public class AuthService {
                 .email(user.getEmail())
                 .firstName(user.getFirstName())
                 .role(user.getRole().name())
-                .expiresIn(86400000L)
+                .expiresIn(jwtUtil.getExpirationMs())
                 .build();
     }
 
-    public void logout(String email) {
-        // Delete the token from Redis — immediately invalidates the session
-        redisTemplate.delete("jwt:" + email);
+    private String loginRateKey(String email) {
+        try {
+            byte[] bytes = email.toLowerCase(java.util.Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
+        }
+    }
+
+    private void validatePasswordLength(String password) {
+        if (password == null || password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalArgumentException("Invalid password length");
+        }
+    }
+
+    public void logout(String token) {
+        // Atomic compare-and-delete prevents a stale session from revoking a newer one.
+        var script = new DefaultRedisScript<Long>(
+                "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0",
+                Long.class);
+        redisTemplate.execute(script, List.of("jwt:" + jwtUtil.extractEmail(token)),
+                jwtUtil.extractTokenId(token));
     }
 }

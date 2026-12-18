@@ -5,7 +5,8 @@ import lombok.*;
 
 @Entity
 @Table(name = "health_profiles", schema = "health")
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor

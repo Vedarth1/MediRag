@@ -1,0 +1,52 @@
+{
+  "phase": "after",
+  "queried_packages": 224,
+  "affected_packages": 3,
+  "unique_advisories": 4,
+  "results": [
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework:spring-web",
+      "version": "6.2.19",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-549f-4rpc-3rw9"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework:spring-webflux",
+      "version": "6.2.19",
+      "modules": [
+        "gateway"
+      ],
+      "ids": [
+        "GHSA-9qf2-26p9-2q2q",
+        "GHSA-j9f9-w8pj-32f8"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework:spring-webmvc",
+      "version": "6.2.19",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-j9f9-w8pj-32f8",
+        "GHSA-pc63-qcmh-9cmg"
+      ]
+    }
+  ]
+}

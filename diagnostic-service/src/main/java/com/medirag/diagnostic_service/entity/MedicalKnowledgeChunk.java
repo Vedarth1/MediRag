@@ -12,7 +12,8 @@ import com.pgvector.PGvector;
 
 @Entity
 @Table(name = "knowledge_chunks", schema = "diagnostic")
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
@@ -27,6 +28,9 @@ public class MedicalKnowledgeChunk {
 
     @Column(name = "source_title", nullable = false)
     private String sourceTitle;        // e.g. "Radiology Reference Guide - Chest Pathology"
+
+    @Column(name = "source_url", length = 2048)
+    private String sourceUrl;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "source_type", nullable = false, length = 50)

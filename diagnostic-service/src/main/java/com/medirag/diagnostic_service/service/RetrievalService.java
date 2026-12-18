@@ -9,9 +9,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.HashMap;
+import java.util.Comparator;
+import java.util.Map;
 import java.util.List;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -69,7 +70,7 @@ public class RetrievalService {
             return List.of();
         }
 
-        log.info("Retrieving knowledge for image terms: '{}'", radiologicalTerms);
+        log.info("Retrieving knowledge for image terms");
 
         float[] queryEmbedding = embeddingClient.embed(radiologicalTerms);
         if (queryEmbedding == null) {
@@ -114,8 +115,7 @@ public class RetrievalService {
             return List.of();
         }
 
-        Set<Long> seenIds = new LinkedHashSet<>();
-        List<MedicalKnowledgeChunk> allRelevantChunks = new ArrayList<>();
+        Map<Long, RetrievedChunkDto> bestById = new HashMap<>();
 
         for (int i = 0; i < chunkEmbeddings.size(); i++) {
             float[] embedding = chunkEmbeddings.get(i);
@@ -126,25 +126,16 @@ public class RetrievalService {
 
             List<MedicalKnowledgeChunk> results = searchSimilarChunks(embedding);
 
-            for (MedicalKnowledgeChunk chunk : results) {
-                if (seenIds.add(chunk.getId())) {
-                    allRelevantChunks.add(chunk);
-                }
+            for (RetrievedChunkDto chunk : toDtos(results, embedding)) {
+                bestById.merge(chunk.getChunkId(), chunk, (old, next) ->
+                        old.getSimilarityScore() >= next.getSimilarityScore() ? old : next);
             }
         }
 
-        // Cap total retrieved chunks at topK * 2
-        int cap = topK * 2;
-        List<MedicalKnowledgeChunk> capped = allRelevantChunks.size() > cap
-                ? allRelevantChunks.subList(0, cap)
-                : allRelevantChunks;
-
-        // Compute similarity scores against the first embedding for scoring
-        // (each chunk was retrieved by at least one embedding; we approximate
-        // by computing similarity against the first query embedding for ranking)
-        List<RetrievedChunkDto> dtos = capped.isEmpty() ? List.of() :
-                toDtos(capped, chunkEmbeddings.get(0));
-
+        List<RetrievedChunkDto> dtos = bestById.values().stream()
+                .sorted(Comparator.comparingDouble(RetrievedChunkDto::getSimilarityScore).reversed()
+                        .thenComparing(RetrievedChunkDto::getChunkId))
+                .limit(topK * 2L).toList();
         log.info("Retrieved {} unique relevant chunks across {} report chunks",
                 dtos.size(), reportChunks.size());
         return dtos;
@@ -153,13 +144,6 @@ public class RetrievalService {
     // ── Shared internal methods ───────────────────────────────────────────
 
     private List<MedicalKnowledgeChunk> searchSimilarChunks(float[] queryEmbedding) {
-        long totalChunks = knowledgeChunkRepository.count();
-        if (totalChunks == 0) {
-            log.warn("Knowledge base is empty — no chunks to retrieve. " +
-                    "Ingest medical reference documents via POST /api/diagnostics/admin/knowledge");
-            return List.of();
-        }
-
         try {
             String vectorLiteral = embeddingClient.toVectorLiteral(queryEmbedding);
             List<MedicalKnowledgeChunk> results =
@@ -173,7 +157,7 @@ public class RetrievalService {
             return filtered;
 
         } catch (Exception e) {
-            log.error("pgvector similarity search failed: {}", e.getMessage(), e);
+            log.error("Knowledge similarity search failed");
             return List.of();
         }
     }
@@ -201,11 +185,13 @@ public class RetrievalService {
             log.warn("Vector dimension mismatch: {} vs {}", a.length, b.length);
             return 0.0;
         }
-        double dot = 0.0;
+        double dot = 0.0, normA = 0.0, normB = 0.0;
         for (int i = 0; i < a.length; i++) {
             dot += a[i] * b[i];
+            normA += a[i] * a[i];
+            normB += b[i] * b[i];
         }
-        return dot;
+        return normA > 0 && normB > 0 ? dot / Math.sqrt(normA * normB) : 0.0;
     }
 
     /**
@@ -222,6 +208,7 @@ public class RetrievalService {
             dtos.add(RetrievedChunkDto.builder()
                     .chunkId(chunk.getId())
                     .sourceTitle(chunk.getSourceTitle())
+                    .sourceUrl(chunk.getSourceUrl())
                     .sourceType(chunk.getSourceType().name())
                     .content(chunk.getContent())
                     .similarityScore(score)
@@ -233,7 +220,7 @@ public class RetrievalService {
     /**
      * Formats RetrievedChunkDto list into a context string for prompt injection.
      */
-    private String formatChunksAsContext(List<RetrievedChunkDto> chunks) {
+    String formatChunksAsContext(List<RetrievedChunkDto> chunks) {
         if (chunks == null || chunks.isEmpty()) {
             return "";
         }
@@ -241,7 +228,7 @@ public class RetrievalService {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < chunks.size(); i++) {
             RetrievedChunkDto chunk = chunks.get(i);
-            sb.append("[").append(i + 1).append("] ")
+            sb.append("[chunk ID ").append(chunk.getChunkId()).append("] ")
               .append("SOURCE: ").append(chunk.getSourceTitle())
               .append(" | TYPE: ").append(chunk.getSourceType())
               .append(" | SIMILARITY: ").append(String.format("%.3f", chunk.getSimilarityScore()))

@@ -1,26 +1,42 @@
 server:
+  shutdown: graceful
+  forward-headers-strategy: none
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
   port: 8085
 
 spring:
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
   application:
     name: diagnostic-service
 
   datasource:
-    url: jdbc:postgresql://postgres:5432/medirag_db?currentSchema=diagnostic
-    username: medirag
-    password: medirag123
+    url: jdbc:postgresql://postgres:5432/medirag_db?currentSchema=diagnostic,public
+    username: ${POSTGRES_USER:medirag}
+    password: ${POSTGRES_PASSWORD}
     hikari:
       maximum-pool-size: 10
       minimum-idle: 5
 
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: ${HIBERNATE_DDL_AUTO:update}
     properties:
       hibernate:
         default_schema: diagnostic
         dialect: org.hibernate.dialect.PostgreSQLDialect
     show-sql: false
+
+  data:
+    redis:
+      password: ${REDIS_PASSWORD}
+      host: redis
+      port: 6379
 
   servlet:
     multipart:
@@ -28,7 +44,7 @@ spring:
       max-request-size: 25MB
 
 jwt:
-  secret: "3f8a2b1c9d4e7f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4"
+  secret: ${JWT_SECRET}
 
 embedding:
   service-url: http://embedding-service:8086
@@ -36,24 +52,25 @@ embedding:
 minio:
   endpoint: http://minio:9000
   presigned-endpoint: http://localhost:9000
-  access-key: minioadmin
-  secret-key: minioadmin123
+  access-key: ${MINIO_ROOT_USER}
+  secret-key: ${MINIO_ROOT_PASSWORD}
   scan-bucket: medirag-scans
   report-bucket: medirag-reports
   presigned-expiry-minutes: 15
   public-url: http://localhost:9000
 
 openai:
-  api-key: ${OPENAI_API_KEY:your-openai-key}
-  api-url: https://api.groq.com/openai/v1/chat/completions
+  api-key: ${OPENAI_API_KEY:}
+  api-url: ${LLM_API_URL:https://api.groq.com/openai/v1/chat/completions}
   model: meta-llama/llama-4-scout-17b-16e-instruct
 
 springdoc:
   api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
     path: /api-docs
   swagger-ui:
     path: /swagger-ui.html
-    enabled: true
+    enabled: ${SWAGGER_ENABLED:false}
 
 rag:
   top-k: 5
@@ -62,13 +79,32 @@ rag:
   chunk-overlap: 50
   preliminary-vision-max-tokens: 150
 
+logging:
+  structured:
+    format:
+      console: ${MEDIRAG_LOG_FORMAT:logstash}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
 ---
 spring:
   config:
     activate:
       on-profile: local
   datasource:
-    url: jdbc:postgresql://localhost:5432/medirag_db?currentSchema=diagnostic
+    url: jdbc:postgresql://localhost:5432/medirag_db?currentSchema=diagnostic,public
+  data:
+    redis:
+      host: localhost
 minio:
   endpoint: http://localhost:9000
   presigned-endpoint: http://localhost:9000

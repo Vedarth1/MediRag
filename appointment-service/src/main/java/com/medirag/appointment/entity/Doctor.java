@@ -5,7 +5,8 @@ import lombok.*;
 
 @Entity
 @Table(name = "doctors", schema = "appointment")
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor

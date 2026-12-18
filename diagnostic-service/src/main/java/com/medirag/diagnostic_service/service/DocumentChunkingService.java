@@ -6,7 +6,6 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 
 /**
  * Splits long text into overlapping chunks suitable for embedding.
@@ -32,10 +31,6 @@ public class DocumentChunkingService {
     @Value("${rag.chunk-overlap:50}")
     private int chunkOverlap;
 
-    // Sentence boundary detection — splits on . ! ? followed by whitespace
-    // We keep the delimiter attached to the preceding sentence (trailing split)
-    private static final Pattern SENTENCE_BOUNDARY =
-            Pattern.compile("(?<=[.!?])\\s+");
 
     /**
      * Splits text into overlapping chunks using sentence-aware boundaries.
@@ -50,6 +45,9 @@ public class DocumentChunkingService {
             return List.of();
         }
 
+        if (chunkSize <= 0 || chunkOverlap < 0 || chunkOverlap >= chunkSize) {
+            throw new IllegalStateException("Invalid RAG chunk configuration");
+        }
         String normalised = normalise(text);
 
         // If text is short enough to be a single chunk, return it directly
@@ -60,8 +58,7 @@ public class DocumentChunkingService {
             return List.of(normalised);
         }
 
-        List<String> sentences = splitIntoSentences(normalised);
-        List<String> chunks    = buildChunks(sentences);
+        List<String> chunks = buildChunks(normalised);
 
         log.info("Chunked {} chars into {} chunks (chunkSize={}, overlap={})",
                 normalised.length(), chunks.size(), chunkSize, chunkOverlap);
@@ -95,74 +92,23 @@ public class DocumentChunkingService {
                 .trim();
     }
 
-    private List<String> splitIntoSentences(String text) {
-        String[] parts = SENTENCE_BOUNDARY.split(text);
-        List<String> sentences = new ArrayList<>();
-        for (String part : parts) {
-            String trimmed = part.trim();
-            if (!trimmed.isEmpty()) {
-                sentences.add(trimmed);
-            }
-        }
-        return sentences;
-    }
-
-    private List<String> buildChunks(List<String> sentences) {
+    private List<String> buildChunks(String text) {
         List<String> chunks = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        // Tracks sentences in the current chunk for overlap calculation
-        List<String> currentSentences = new ArrayList<>();
-
-        for (String sentence : sentences) {
-            // If adding this sentence would exceed chunkSize,
-            // save the current chunk and start a new one with overlap
-            if (current.length() + sentence.length() + 1 > chunkSize
-                    && current.length() > 0) {
-
-                chunks.add(current.toString().trim());
-
-                // Build overlap: take sentences from the end of the current
-                // chunk that together are <= chunkOverlap characters
-                current = new StringBuilder(buildOverlap(currentSentences));
-                currentSentences.clear();
-
-                // Add the overlap sentences back to sentence tracking
-                // so the next chunk's overlap calculation is correct
-                if (current.length() > 0) {
-                    currentSentences.add(current.toString().trim());
+        int start = 0;
+        while (start < text.length()) {
+            int end = Math.min(start + chunkSize, text.length());
+            if (end < text.length()) {
+                int boundary = text.lastIndexOf(' ', end);
+                if (boundary > start + Math.max(chunkOverlap, chunkSize / 2)) {
+                    end = boundary;
                 }
             }
-
-            current.append(sentence).append(" ");
-            currentSentences.add(sentence);
+            chunks.add(text.substring(start, end).trim());
+            if (end == text.length()) break;
+            start = Math.max(start + 1, end - chunkOverlap);
         }
-
-        // Don't forget the last partial chunk
-        if (current.length() > 0) {
-            String lastChunk = current.toString().trim();
-            if (!lastChunk.isEmpty()) {
-                chunks.add(lastChunk);
-            }
-        }
-
         return chunks;
     }
-
-    private String buildOverlap(List<String> sentences) {
-        // Walk backwards through sentences, accumulating until we hit
-        // the overlap character budget
-        StringBuilder overlap = new StringBuilder();
-        for (int i = sentences.size() - 1; i >= 0; i--) {
-            String s = sentences.get(i);
-            if (overlap.length() + s.length() + 1 > chunkOverlap) {
-                break;
-            }
-            overlap.insert(0, s + " ");
-        }
-        return overlap.toString();
-    }
-
-    // ── Value type for indexed chunks ────────────────────────────────────
 
     public record IndexedChunk(int index, String text) {}
 }

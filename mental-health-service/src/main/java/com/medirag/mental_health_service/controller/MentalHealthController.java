@@ -60,6 +60,13 @@ public class MentalHealthController {
         return ResponseEntity.ok(mentalHealthService.getResources(category));
     }
 
+    @DeleteMapping("/chat/{sessionId}")
+    public ResponseEntity<Void> deleteSession(@PathVariable Long sessionId,
+            @RequestHeader("Authorization") String authHeader) {
+        mentalHealthService.deleteSession(sessionId, authHeader);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/health")
     public ResponseEntity<Map<String, String>> health() {
         return ResponseEntity.ok(Map.of("status", "Mental health service is running"));

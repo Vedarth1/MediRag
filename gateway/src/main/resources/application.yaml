@@ -1,108 +1,225 @@
 server:
+  shutdown: graceful
+  forward-headers-strategy: none
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
   port: 8080
 
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
   application:
     name: medirag-gateway
 
   data:
     redis:
+      password: ${REDIS_PASSWORD}
       host: redis
       port: 6379
 
   cloud:
     gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 5000
+            response-timeout: 120s
 
-      globalcors:
-        cors-configurations:
-          '[/**]':
-            allowed-origins:
-              - "http://localhost:3000"   # React dev server
-              - "http://localhost:5173"   # Vite dev server
-            allowed-methods:
-              - GET
-              - POST
-              - PUT
-              - DELETE
-              - OPTIONS
-            allowed-headers: "*"
-            allow-credentials: true
-            max-age: 3600
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowed-origins:
+                  - "http://localhost:3000"   # React dev server
+                  - "http://localhost:5173"   # Vite dev server
+                allowed-methods:
+                  - GET
+                  - POST
+                  - PUT
+                  - DELETE
+                  - OPTIONS
+                allowed-headers: "*"
+                allow-credentials: false
+                max-age: 3600
 
-      default-filters:
-        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+          default-filters:
+            - SetResponseHeader=Cache-Control,no-store
+            - SetResponseHeader=X-Content-Type-Options,nosniff
+            - SetResponseHeader=X-Frame-Options,DENY
+            - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
 
-      routes:
+          routes:
+            - id: diagnostic-upload
+              uri: ${service-urls.diagnostic-service:http://diagnostic-service:8085}
+              predicates:
+                - Path=/api/diagnostics/upload
+                - Method=POST
+              filters:
+                - RequestSize=25MB
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 1
+                    redis-rate-limiter.burstCapacity: 180
+                    redis-rate-limiter.requestedTokens: 60
+                    key-resolver: "#{@userKeyResolver}"
 
-        # Auth Service — /api/auth/**  →  http://auth-service:8081
-        - id: auth-service
-          uri: http://auth-service:8081
-          predicates:
-            - Path=/api/auth/**
-          filters:
-            - name: RequestRateLimiter
-              args:
-                redis-rate-limiter.replenishRate: 10   # 10 requests/sec
-                redis-rate-limiter.burstCapacity: 20   # allow burst of 20
-                redis-rate-limiter.requestedTokens: 1
-                key-resolver: "#{@ipKeyResolver}"
+            - id: document-question
+              uri: ${service-urls.diagnostic-service:http://diagnostic-service:8085}
+              predicates:
+                - Path=/api/diagnostics/conversations/*/turns
+                - Method=POST
+              filters:
+                - RequestSize=16KB
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 1
+                    redis-rate-limiter.burstCapacity: 12
+                    redis-rate-limiter.requestedTokens: 6
+                    key-resolver: "#{@userKeyResolver}"
 
-        # Appointment Service — /api/appointments/**  →  http://appointment-service:8082
-        - id: appointment-service
-          uri: http://appointment-service:8082
-          predicates:
-            - Path=/api/appointments/**
-          filters:
-            - name: RequestRateLimiter
-              args:
-                redis-rate-limiter.replenishRate: 10
-                redis-rate-limiter.burstCapacity: 20
-                redis-rate-limiter.requestedTokens: 1
-                key-resolver: "#{@ipKeyResolver}"
+            - id: diagnostic-retry
+              uri: ${service-urls.diagnostic-service:http://diagnostic-service:8085}
+              predicates:
+                - Path=/api/diagnostics/*/retry
+                - Method=POST
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 1
+                    redis-rate-limiter.burstCapacity: 30
+                    redis-rate-limiter.requestedTokens: 30
+                    key-resolver: "#{@userKeyResolver}"
 
-        # Health & Wellness — /api/health/**  →  http://health-service:8083
-        - id: health-service
-          uri: http://health-service:8083
-          predicates:
-            - Path=/api/health/**
-          filters:
-            - name: RequestRateLimiter
-              args:
-                redis-rate-limiter.replenishRate: 10
-                redis-rate-limiter.burstCapacity: 20
-                redis-rate-limiter.requestedTokens: 1
-                key-resolver: "#{@ipKeyResolver}"
+            - id: knowledge-ingestion
+              uri: ${service-urls.diagnostic-service:http://diagnostic-service:8085}
+              predicates:
+                - Path=/api/diagnostics/admin/knowledge
+                - Method=POST
+              filters:
+                - RequestSize=128KB
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 1
+                    redis-rate-limiter.burstCapacity: 60
+                    redis-rate-limiter.requestedTokens: 60
+                    key-resolver: "#{@userKeyResolver}"
 
-        # Mental Health — /api/mental-health/**  →  http://mental-health-service:8084
-        - id: mental-health-service
-          uri: http://mental-health-service:8084
-          predicates:
-            - Path=/api/mental-health/**
-          filters:
-            - name: RequestRateLimiter
-              args:
-                redis-rate-limiter.replenishRate: 10
-                redis-rate-limiter.burstCapacity: 20
-                redis-rate-limiter.requestedTokens: 1
-                key-resolver: "#{@ipKeyResolver}"
+            - id: meal-generation
+              uri: ${service-urls.health-service:http://health-service:8083}
+              predicates:
+                - Path=/api/health/meal-plan/generate
+                - Method=POST
+              filters:
+                - RequestSize=32KB
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 1
+                    redis-rate-limiter.burstCapacity: 60
+                    redis-rate-limiter.requestedTokens: 60
+                    key-resolver: "#{@userKeyResolver}"
 
-        # AI Diagnostic — /api/diagnostics/**  →  http://diagnostic-service:8085
-        - id: diagnostic-service
-          uri: http://diagnostic-service:8085
-          predicates:
-            - Path=/api/diagnostics/**
-          filters:
-            - name: RequestRateLimiter
-              args:
-                redis-rate-limiter.replenishRate: 5    # lower for file uploads
-                redis-rate-limiter.burstCapacity: 10
-                redis-rate-limiter.requestedTokens: 1
-                key-resolver: "#{@ipKeyResolver}"
+            - id: chat-message
+              uri: ${service-urls.mental-health-service:http://mental-health-service:8084}
+              predicates:
+                - Path=/api/mental-health/chat/*/message
+                - Method=POST
+              filters:
+                - RequestSize=16KB
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 1
+                    redis-rate-limiter.burstCapacity: 10
+                    redis-rate-limiter.requestedTokens: 10
+                    key-resolver: "#{@userKeyResolver}"
+
+
+            # Auth Service — /api/auth/**  →  http://auth-service:8081
+            - id: auth-service
+              uri: ${service-urls.auth-service:http://auth-service:8081}
+              predicates:
+                - Path=/api/auth/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 10   # 10 requests/sec
+                    redis-rate-limiter.burstCapacity: 20   # allow burst of 20
+                    redis-rate-limiter.requestedTokens: 1
+                    key-resolver: "#{@ipKeyResolver}"
+
+            # Appointment Service — /api/appointments/**  →  http://appointment-service:8082
+            - id: appointment-service
+              uri: ${service-urls.appointment-service:http://appointment-service:8082}
+              predicates:
+                - Path=/api/appointments/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 10
+                    redis-rate-limiter.burstCapacity: 20
+                    redis-rate-limiter.requestedTokens: 1
+                    key-resolver: "#{@ipKeyResolver}"
+
+            # Health & Wellness — /api/health/**  →  http://health-service:8083
+            - id: health-service
+              uri: ${service-urls.health-service:http://health-service:8083}
+              predicates:
+                - Path=/api/health/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 10
+                    redis-rate-limiter.burstCapacity: 20
+                    redis-rate-limiter.requestedTokens: 1
+                    key-resolver: "#{@ipKeyResolver}"
+
+            # Mental Health — /api/mental-health/**  →  http://mental-health-service:8084
+            - id: mental-health-service
+              uri: ${service-urls.mental-health-service:http://mental-health-service:8084}
+              predicates:
+                - Path=/api/mental-health/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 10
+                    redis-rate-limiter.burstCapacity: 20
+                    redis-rate-limiter.requestedTokens: 1
+                    key-resolver: "#{@ipKeyResolver}"
+
+            # AI Diagnostic — /api/diagnostics/**  →  http://diagnostic-service:8085
+            - id: diagnostic-service
+              uri: ${service-urls.diagnostic-service:http://diagnostic-service:8085}
+              predicates:
+                - Path=/api/diagnostics/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 5    # lower for file uploads
+                    redis-rate-limiter.burstCapacity: 10
+                    redis-rate-limiter.requestedTokens: 1
+                    key-resolver: "#{@ipKeyResolver}"
 
 jwt:
-  secret: "3f8a2b1c9d4e7f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4"
+  secret: ${JWT_SECRET}
 
 # Local dev profile overrides (for running gateway outside Docker)
+
+logging:
+  structured:
+    format:
+      console: ${MEDIRAG_LOG_FORMAT:logstash}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
 ---
 spring:
   config:
@@ -113,32 +230,15 @@ spring:
     redis:
       host: localhost
 
-  cloud:
-    gateway:
-      routes:
-        - id: auth-service
-          uri: http://localhost:8081
-          predicates:
-            - Path=/api/auth/**
-        - id: appointment-service
-          uri: http://localhost:8082
-          predicates:
-            - Path=/api/appointments/**
-        - id: health-service
-          uri: http://localhost:8083
-          predicates:
-            - Path=/api/health/**
-        - id: mental-health-service
-          uri: http://localhost:8084
-          predicates:
-            - Path=/api/mental-health/**
-        - id: diagnostic-service
-          uri: http://localhost:8085
-          predicates:
-            - Path=/api/diagnostics/**
+service-urls:
+  auth-service: http://localhost:8081
+  appointment-service: http://localhost:8082
+  health-service: http://localhost:8083
+  mental-health-service: http://localhost:8084
+  diagnostic-service: http://localhost:8085
 
 management:
   endpoints:
     web:
       exposure:
-        include: health, info ,gateway
+        include: health, info

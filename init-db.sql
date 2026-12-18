@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS diagnostic.knowledge_chunks (
     id              BIGSERIAL PRIMARY KEY,
     content         TEXT NOT NULL,
     source_title    VARCHAR(255) NOT NULL,
+    source_url      VARCHAR(2048),
     source_type     VARCHAR(50)  NOT NULL,   -- DISEASE, SYMPTOM, RADIOLOGY_FINDING, etc.
     condition_tag   VARCHAR(100),            -- e.g. "cardiomegaly", "pneumonia" — nullable
     chunk_index     INTEGER NOT NULL,        -- position within source document, for ordering/debugging
@@ -21,20 +22,6 @@ CREATE TABLE IF NOT EXISTS diagnostic.knowledge_chunks (
     created_at      TIMESTAMP NOT NULL DEFAULT now()
 );
 
--- IVFFlat index for fast approximate nearest-neighbour search.
--- Without this index, similarity search does a full table scan on every query.
--- "lists = 100" is a reasonable starting point for a knowledge base in the
--- low thousands of chunks; tune upward as the table grows.
-CREATE INDEX IF NOT EXISTS knowledge_chunks_embedding_idx
-    ON diagnostic.knowledge_chunks
-    USING ivfflat (embedding vector_cosine_ops)
-    WITH (lists = 100);
-
--- Track which pipeline processed the scan
-ALTER TABLE diagnostic.scan_uploads
-    ADD COLUMN IF NOT EXISTS pipeline VARCHAR(10)
-    CHECK (pipeline IN ('IMAGE', 'REPORT'));
-
--- Store extracted text from report files for debugging and audit
-ALTER TABLE diagnostic.diagnostic_reports
-    ADD COLUMN IF NOT EXISTS report_text TEXT;
+-- HNSW can be created on an empty collection and supports cosine retrieval.
+CREATE INDEX IF NOT EXISTS knowledge_chunks_embedding_hnsw_idx
+    ON diagnostic.knowledge_chunks USING hnsw (embedding vector_cosine_ops);

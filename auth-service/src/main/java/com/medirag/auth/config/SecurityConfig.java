@@ -1,6 +1,8 @@
 package com.medirag.auth.config;
 
 import org.springframework.context.annotation.Bean;
+import com.medirag.auth.security.JwtAuthFilter;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -15,7 +17,7 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http, JwtAuthFilter jwtAuthFilter) throws Exception {
         http
             // Disable CSRF — we use JWT, not sessions
             .csrf(AbstractHttpConfigurer::disable)
@@ -40,7 +42,8 @@ public class SecurityConfig {
                 ).permitAll()
                 // Everything else requires authentication
                 .anyRequest().authenticated()
-            );
+            )
+            .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }

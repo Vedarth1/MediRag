@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 public interface SleepLogRepository extends JpaRepository<SleepLog, Long> {
+    long deleteByUserId(Long userId);
     List<SleepLog> findByUserIdOrderByDateDesc(Long userId);
 
     // Date range query — Spring Data parses this method name automatically

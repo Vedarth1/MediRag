@@ -1,6 +1,7 @@
 package com.medirag.diagnostic_service.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.medirag.diagnostic_service.dto.RetrievedChunkDto;
 import com.medirag.diagnostic_service.entity.DiagnosticReport;
 import com.medirag.diagnostic_service.entity.Finding;
 import com.medirag.diagnostic_service.entity.ScanUpload;
@@ -47,6 +48,7 @@ public class AIAnalysisService {
      * Stage 2: Full Vision call with image + retrieved medical context
      */
     public DiagnosticReport analyseXray(ScanUpload scan) {
+        if (apiKey == null || apiKey.isBlank()) return buildFallbackReport(scan);
         try {
             String base64Image = minioService.getBase64Encoded(scan.getFileUrl());
             String mimeType    = scan.getContentType() != null
@@ -56,21 +58,23 @@ public class AIAnalysisService {
             // ── Stage 1 — Extract radiological terms ────────────────────
             log.info("Stage 1: extracting radiological terms from scan {}", scan.getId());
             String radiologicalTerms = extractRadiologicalTerms(imageDataUrl);
-            log.info("Stage 1 terms: '{}'", radiologicalTerms);
+
 
             // ── Retrieval — Find relevant knowledge chunks ───────────────
-            String retrievedContext = retrievalService.retrieveForImage(radiologicalTerms);
+            List<RetrievedChunkDto> sources = retrievalService.retrieveForImageStructured(radiologicalTerms);
+            if (sources.isEmpty()) return buildFallbackReport(scan);
+            String retrievedContext = retrievalService.formatChunksAsContext(sources);
             log.info("Retrieved context length: {} chars for scan {}",
                     retrievedContext.length(), scan.getId());
 
             // ── Stage 2 — Full analysis with retrieved context ───────────
             log.info("Stage 2: full analysis for scan {}", scan.getId());
             String analysisJson = performImageAnalysis(imageDataUrl, retrievedContext);
-            return parseAnalysisResponse(analysisJson, scan);
+            return parseAnalysisResponse(analysisJson, scan, sources);
 
         } catch (Exception e) {
-            log.error("Image analysis failed for scan {}: {}", scan.getId(), e.getMessage(), e);
-            return buildFallbackReport(scan);
+            log.error("Image analysis failed for scan");
+            throw new IllegalStateException("Diagnostic provider unavailable");
         }
     }
 
@@ -104,9 +108,8 @@ public class AIAnalysisService {
         } catch (Exception e) {
             // Stage 1 failing is not fatal — retrieval will return empty context
             // and Stage 2 will still produce a report from model knowledge alone
-            log.warn("Stage 1 term extraction failed: {} — proceeding without retrieval",
-                    e.getMessage());
-            return "";
+            log.warn("Stage 1 term extraction failed");
+            throw new IllegalStateException("Diagnostic provider unavailable");
         }
     }
 
@@ -118,10 +121,10 @@ public class AIAnalysisService {
             "model", model,
             "messages", List.of(
                 Map.of("role", "system", "content",
-                    promptBuilder.buildStage2SystemPrompt(retrievedContext)),
+                    promptBuilder.buildStage2SystemPrompt()),
                 Map.of("role", "user", "content", List.of(
                     Map.of("type", "text",
-                           "text", promptBuilder.buildStage2UserPrompt()),
+                           "text", promptBuilder.buildStage2UserPrompt(retrievedContext)),
                     Map.of("type", "image_url",
                            "image_url", Map.of("url", imageDataUrl, "detail", "high"))
                 ))
@@ -146,12 +149,15 @@ public class AIAnalysisService {
     public DiagnosticReport analyseReport(ScanUpload scan,
                                            List<String> reportChunks,
                                            String fullReportText) {
+        if (apiKey == null || apiKey.isBlank()) return buildFallbackReport(scan);
         try {
             log.info("Report pipeline: retrieving context for {} chunks, scan {}",
                     reportChunks.size(), scan.getId());
 
             // ── Retrieval — embed report chunks, find relevant knowledge ─
-            String retrievedContext = retrievalService.retrieveForReport(reportChunks);
+            List<RetrievedChunkDto> sources = retrievalService.retrieveForReportStructured(reportChunks);
+            if (sources.isEmpty()) return buildFallbackReport(scan);
+            String retrievedContext = retrievalService.formatChunksAsContext(sources);
             log.info("Retrieved context length: {} chars for report scan {}",
                     retrievedContext.length(), scan.getId());
 
@@ -159,15 +165,14 @@ public class AIAnalysisService {
             log.info("Report analysis: calling LLM for scan {}", scan.getId());
             String analysisJson = performReportAnalysis(fullReportText, retrievedContext);
 
-            DiagnosticReport report = parseAnalysisResponse(analysisJson, scan);
+            DiagnosticReport report = parseAnalysisResponse(analysisJson, scan, sources);
 
-            // Store extracted text on the report for audit / display
-            report.setReportText(fullReportText);
+            // Original upload remains the source of truth; avoid duplicating sensitive text.
             return report;
 
         } catch (Exception e) {
-            log.error("Report analysis failed for scan {}: {}", scan.getId(), e.getMessage(), e);
-            return buildFallbackReport(scan);
+            log.error("Report analysis failed for scan");
+            throw new IllegalStateException("Diagnostic provider unavailable");
         }
     }
 
@@ -181,9 +186,9 @@ public class AIAnalysisService {
             "model", model,
             "messages", List.of(
                 Map.of("role", "system", "content",
-                    promptBuilder.buildReportSystemPrompt(fullReportText, retrievedContext)),
+                    promptBuilder.buildStage2SystemPrompt()),
                 Map.of("role", "user", "content",
-                    promptBuilder.buildReportUserPrompt())
+                    promptBuilder.buildReportUserPrompt(fullReportText, retrievedContext))
             ),
             "max_tokens", 1500
         );
@@ -211,8 +216,9 @@ public class AIAnalysisService {
         return (String) message.get("content");
     }
 
-    private DiagnosticReport parseAnalysisResponse(String rawContent, ScanUpload scan) {
+    DiagnosticReport parseAnalysisResponse(String rawContent, ScanUpload scan, List<RetrievedChunkDto> sources) {
         try {
+            if (rawContent == null || rawContent.length() > 16000) return buildFallbackReport(scan);
             String clean = rawContent
                     .replaceAll("(?s)```json\\s*", "")
                     .replaceAll("(?s)```\\s*", "")
@@ -222,7 +228,8 @@ public class AIAnalysisService {
 
             DiagnosticReport report = DiagnosticReport.builder()
                     .scan(scan)
-                    .summary((String) parsed.get("summary"))
+                    .summary("AI-generated educational findings require clinician review. "
+                            + "Seek urgent professional help for severe or worsening symptoms.")
                     .overallConfidence(toDouble(parsed.get("overallConfidence")))
                     .findings(new ArrayList<>())
                     .build();
@@ -230,9 +237,27 @@ public class AIAnalysisService {
             List<Map<String, Object>> findingsData =
                 (List<Map<String, Object>>) parsed.get("findings");
 
-            if (findingsData != null) {
+            if (findingsData != null && findingsData.size() <= 20) {
                 for (Map<String, Object> f : findingsData) {
+                    if (!(f.get("sourceChunkId") instanceof Number id)
+                            || !(f.get("evidenceExcerpt") instanceof String excerpt)
+                            || excerpt.length() < 15 || excerpt.length() > 500) {
+                        return buildFallbackReport(scan);
+                    }
+                    RetrievedChunkDto source = sources.stream()
+                            .filter(chunk -> chunk.getChunkId().equals(id.longValue())
+                                    && chunk.getContent().contains(excerpt))
+                            .findFirst().orElse(null);
+                    if (source == null) return buildFallbackReport(scan);
+                    String condition = (String) f.get("condition");
+                    if (condition == null || condition.isBlank() || condition.length() > 255) {
+                        return buildFallbackReport(scan);
+                    }
                     Finding finding = Finding.builder()
+                            .sourceChunkId(source.getChunkId())
+                            .sourceTitle(source.getSourceTitle())
+                            .sourceUrl(source.getSourceUrl())
+                            .evidenceExcerpt(excerpt)
                             .report(report)
                             .condition((String) f.get("condition"))
                             .confidence(toDouble(f.get("confidence")))
@@ -245,11 +270,10 @@ public class AIAnalysisService {
                 }
             }
 
-            return report;
+            return report.getFindings().isEmpty() ? buildFallbackReport(scan) : report;
 
         } catch (Exception e) {
-            log.error("Failed to parse AI response for scan {}: {}",
-                    scan.getId(), e.getMessage());
+            log.error("Failed to parse AI response for scan");
             return buildFallbackReport(scan);
         }
     }
@@ -257,30 +281,23 @@ public class AIAnalysisService {
     private DiagnosticReport buildFallbackReport(ScanUpload scan) {
         DiagnosticReport report = DiagnosticReport.builder()
                 .scan(scan)
-                .summary("Automated analysis could not be completed. " +
+                .summary("Insufficient verified evidence for automated analysis. " +
                          "Please consult a radiologist.")
                 .overallConfidence(0.0)
                 .findings(new ArrayList<>())
                 .build();
 
-        report.getFindings().add(Finding.builder()
-                .report(report)
-                .condition("Manual review required")
-                .confidence(0.0)
-                .severity(Finding.Severity.NORMAL)
-                .location("N/A")
-                .build());
         return report;
     }
 
     private Finding.Severity parseSeverity(String s) {
-        try   { return Finding.Severity.valueOf(s.toUpperCase()); }
-        catch (Exception e) { return Finding.Severity.NORMAL; }
+        return Finding.Severity.valueOf(s.toUpperCase(java.util.Locale.ROOT));
     }
 
     private Double toDouble(Object val) {
-        if (val instanceof Double) return (Double) val;
-        if (val instanceof Number) return ((Number) val).doubleValue();
-        return null;
+        if (!(val instanceof Number number)) throw new IllegalArgumentException("Invalid confidence");
+        double value = number.doubleValue();
+        if (!Double.isFinite(value) || value < 0 || value > 1) throw new IllegalArgumentException("Invalid confidence");
+        return value;
     }
 }

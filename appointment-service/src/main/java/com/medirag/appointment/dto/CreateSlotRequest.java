@@ -11,5 +11,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class CreateSlotRequest {
+    @jakarta.validation.constraints.NotNull
+    @jakarta.validation.constraints.Future
     private LocalDateTime slotTime;
 }

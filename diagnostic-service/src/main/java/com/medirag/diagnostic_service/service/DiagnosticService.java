@@ -6,12 +6,18 @@ import com.medirag.diagnostic_service.repository.*;
 import com.medirag.diagnostic_service.security.JwtUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import java.util.stream.Collectors;
 
 @Service
@@ -22,11 +28,14 @@ public class DiagnosticService {
     private final ScanUploadRepository scanRepository;
     private final DiagnosticReportRepository reportRepository;
     private final MinioService minioService;
-    private final AIAnalysisService aiAnalysisService;
     private final ReportTextExtractionService reportTextExtractionService;
     private final JwtUtil jwtUtil;
     private final PdfReportService pdfReportService;
-    private final DocumentChunkingService chunkingService;
+    private final WorkspaceAdmission admission;
+    private final DocumentConversationRepository conversations;
+
+    static final int MAX_ATTEMPTS = 3;
+    private static final int MAX_PENDING = 10;
 
     private static final List<String> ALLOWED_TYPES = List.of(
         "image/jpeg", "image/png", "image/webp",
@@ -49,13 +58,33 @@ public class DiagnosticService {
             throw new RuntimeException("Invalid file type: " + contentType +
                     ". Allowed: JPEG, PNG, WebP, PDF, DOCX, TXT");
         }
-        if (file.getSize() > 20 * 1024 * 1024) {
+        if (file.isEmpty() || file.getSize() > 20 * 1024 * 1024) {
             throw new RuntimeException("File too large. Maximum 20MB.");
+        }
+
+        validateFileSignature(file, contentType);
+        if (file.getOriginalFilename() == null || file.getOriginalFilename().length() > 255
+                || file.getOriginalFilename().contains("/") || file.getOriginalFilename().contains("\\")) {
+            throw new IllegalArgumentException("Invalid filename");
         }
 
         boolean isReport = reportTextExtractionService.isReportFile(contentType);
         String pipeline  = isReport ? "REPORT" : "IMAGE";
 
+        ScanUpload.ScanType requestedType = parseScanType(scanType);
+        String digest = contentHash(file);
+        admission.lock(patientId);
+        var duplicate = scanRepository.findByPatientIdAndContentSha256AndScanType(patientId, digest, requestedType);
+        if (duplicate.isPresent()) {
+            ScanUpload existing = duplicate.get();
+            if (existing.getStatus() == ScanUpload.ScanStatus.DELETE_PENDING) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Document deletion in progress");
+            }
+            ScanUploadResponse response = toScanResponse(existing);
+            response.setDuplicate(true);
+            return response;
+        }
+        enforceQueueLimit(patientId);
         String objectName = minioService.uploadScan(file, patientId);
 
         ScanUpload scan = ScanUpload.builder()
@@ -65,96 +94,95 @@ public class DiagnosticService {
                 .fileUrl(objectName)
                 .contentType(contentType)
                 .fileSizeBytes(file.getSize())
-                .scanType(parseScanType(scanType))
+                .scanType(requestedType)
+                .contentSha256(digest)
+                .analysisAttempts(0)
                 .pipeline(pipeline)
                 .status(ScanUpload.ScanStatus.UPLOADED)
                 .build();
 
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override
+                    public void afterCompletion(int status) {
+                        if (status == STATUS_ROLLED_BACK) {
+                            try { minioService.deleteScan(objectName); }
+                            catch (RuntimeException ex) { log.error("Upload rollback storage cleanup failed"); }
+                        }
+                    }
+                });
         ScanUpload saved = scanRepository.save(scan);
-        log.info("Scan {} saved — pipeline={}, file={}", saved.getId(), pipeline, saved.getFileName());
+        log.info("Scan {} saved — pipeline={}", saved.getId(), pipeline);
 
-        triggerAnalysis(saved.getId());
         return toScanResponse(saved);
     }
 
-    // ── Async analysis — branches by pipeline ─────────────────────────────
-
-    @Async
     @Transactional
-    public void triggerAnalysis(Long scanId) {
-        ScanUpload scan = scanRepository.findById(scanId).orElse(null);
-        if (scan == null) {
-            log.error("triggerAnalysis: scan {} not found", scanId);
-            return;
+    public void requestScanDeletion(Long scanId, String authHeader) {
+        Long patientId = extractUserId(authHeader);
+        admission.lock(patientId);
+        ScanUpload scan = scanRepository.lockOwned(scanId, patientId)
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+        if (scan.getStatus() == ScanUpload.ScanStatus.ANALYSING) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "Analysis in progress");
         }
+        // A conversation can contain excerpts and questions about this document. Remove the dependent history.
+        conversations.deleteAll(conversations.findByOwnerAndDocument(patientId, scanId));
+        scan.setStatus(ScanUpload.ScanStatus.DELETE_PENDING);
+    }
 
+    @Transactional(readOnly = true)
+    public ScanUploadResponse getStatus(Long scanId, String authHeader) {
+        return toScanResponse(scanRepository.findByIdAndPatientId(scanId, extractUserId(authHeader))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ScanUploadResponse> listDocuments(String status, int page, int size, String authHeader) {
+        if (page < 0 || size < 1 || size > 50 || page > 10000) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        Long owner = extractUserId(authHeader);
+        var pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "uploadedAt", "id"));
+        if (status == null || status.isBlank()) return scanRepository.findByPatientId(owner, pageable).map(this::toScanResponse);
         try {
-            scan.setStatus(ScanUpload.ScanStatus.ANALYSING);
-            scanRepository.save(scan);
+            return scanRepository.findByPatientIdAndStatus(owner, ScanUpload.ScanStatus.valueOf(status.toUpperCase(java.util.Locale.ROOT)), pageable)
+                    .map(this::toScanResponse);
+        } catch (IllegalArgumentException ex) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST); }
+    }
 
-            DiagnosticReport report;
+    @Transactional
+    public ScanUploadResponse retry(Long scanId, String authHeader) {
+        Long owner = extractUserId(authHeader);
+        admission.lock(owner);
+        ScanUpload scan = scanRepository.lockOwned(scanId, owner)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!retryable(scan) || reportRepository.findByScanId(scanId).isPresent()) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        enforceQueueLimit(owner);
+        scan.setStatus(ScanUpload.ScanStatus.UPLOADED);
+        scan.setAnalysisToken(null);
+        scan.setAnalysisStartedAt(null);
+        scan.setFailureCode(null);
+        return toScanResponse(scan);
+    }
 
-            if ("REPORT".equals(scan.getPipeline())) {
-                // ── REPORT PIPELINE ─────────────────────────────────────
-                log.info("Report pipeline starting for scan {}", scanId);
-                report = runReportPipeline(scan);
-            } else {
-                // ── IMAGE PIPELINE ──────────────────────────────────────
-                log.info("Image pipeline starting for scan {}", scanId);
-                report = aiAnalysisService.analyseXray(scan);
-            }
-
-            // ── Save report + PDF (same for both pipelines) ──────────────
-            DiagnosticReport saved = reportRepository.save(report);
-            log.info("Report saved with id={} for scan {}", saved.getId(), scanId);
-
-            String pdfUrl = pdfReportService.generateAndUpload(saved, scan);
-            if (pdfUrl != null) {
-                saved.setReportPdfUrl(pdfUrl);
-                reportRepository.save(saved);
-                log.info("PDF URL saved for scan {}", scanId);
-            } else {
-                log.warn("PDF generation returned null for scan {}", scanId);
-            }
-
-            scan.setStatus(ScanUpload.ScanStatus.COMPLETED);
-            scan.setReport(saved);
-            scanRepository.save(scan);
-            log.info("Analysis COMPLETED for scan {} via {} pipeline",
-                    scanId, scan.getPipeline());
-
-        } catch (Exception e) {
-            log.error("Analysis FAILED for scan {}: {}", scanId, e.getMessage(), e);
-            scan.setStatus(ScanUpload.ScanStatus.FAILED);
-            scanRepository.save(scan);
+    private void enforceQueueLimit(Long owner) {
+        if (scanRepository.countByPatientIdAndStatusIn(owner, List.of(ScanUpload.ScanStatus.UPLOADED, ScanUpload.ScanStatus.ANALYSING)) >= MAX_PENDING) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Document queue is full");
         }
     }
 
-    /**
-     * Report pipeline steps — called from triggerAnalysis().
-     * Separated to keep triggerAnalysis() readable.
-     */
-    private DiagnosticReport runReportPipeline(ScanUpload scan) {
-        // Extract text from the uploaded file stored in MinIO
-        try (java.io.InputStream stream = minioService.getFileStream(scan.getFileUrl())) {
+    static boolean retryable(ScanUpload scan) {
+        return scan.getStatus() == ScanUpload.ScanStatus.FAILED && scan.attempts() < MAX_ATTEMPTS
+                && !"INVALID_DOCUMENT".equals(scan.getFailureCode());
+    }
 
-            // Extract text once, then chunk (avoids re-parsing PDF/DOCX twice)
-            // Uses InputStream-based extraction — no MockMultipartFile dependency
-            String fullText = reportTextExtractionService.extractText(
-                    stream, scan.getContentType(), scan.getFileName(), scan.getFileSizeBytes());
-            List<String> chunks = chunkingService.chunk(fullText);
-
-            log.info("Report pipeline: {} chars extracted, {} chunks for scan {}",
-                    fullText.length(), chunks.size(), scan.getId());
-
-            // Delegate to AIAnalysisService report pipeline
-            return aiAnalysisService.analyseReport(scan, chunks, fullText);
-
-        } catch (Exception e) {
-            log.error("Report pipeline extraction failed for scan {}: {}",
-                    scan.getId(), e.getMessage(), e);
-            throw new RuntimeException("Report text extraction failed: " + e.getMessage());
-        }
+    static String contentHash(MultipartFile file) {
+        try (var stream = file.getInputStream()) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[8192];
+            int length;
+            while ((length = stream.read(buffer)) != -1) digest.update(buffer, 0, length);
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (Exception ex) { throw new IllegalArgumentException("Unable to fingerprint document"); }
     }
 
     // ── Existing read endpoints — unchanged ───────────────────────────────
@@ -165,6 +193,7 @@ public class DiagnosticService {
                 .stream().map(this::toScanResponse).collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
     public DiagnosticReportResponse getReport(Long scanId, String authHeader) {
         Long patientId = extractUserId(authHeader);
 
@@ -187,11 +216,33 @@ public class DiagnosticService {
         ScanUpload scan = scanRepository.findByIdAndPatientId(scanId, patientId)
                 .orElseThrow(() -> new RuntimeException("Scan not found"));
 
+        if (scan.getStatus() == ScanUpload.ScanStatus.DELETE_PENDING) {
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND);
+        }
         return PresignedUrlResponse.builder()
                 .url(minioService.generatePresignedUrl(scan.getFileUrl()))
                 .expiryMinutes(15)
                 .fileName(scan.getFileName())
                 .build();
+    }
+
+    static void validateFileSignature(MultipartFile file, String contentType) {
+        try (var stream = file.getInputStream()) {
+            byte[] bytes = stream.readNBytes(12);
+            String prefix = new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1);
+            boolean valid = switch (contentType) {
+                case "image/jpeg" -> prefix.startsWith("\u00ff\u00d8\u00ff");
+                case "image/png" -> prefix.startsWith("\u0089PNG\r\n\u001a\n");
+                case "image/webp" -> prefix.startsWith("RIFF") && prefix.length() == 12 && prefix.endsWith("WEBP");
+                case "application/pdf" -> prefix.startsWith("%PDF-");
+                case "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> prefix.startsWith("PK\u0003\u0004");
+                case "text/plain" -> !prefix.contains("\u0000");
+                default -> false;
+            };
+            if (!valid) throw new IllegalArgumentException("Unexpected file signature");
+        } catch (java.io.IOException ex) {
+            throw new IllegalArgumentException("Unable to read upload", ex);
+        }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
@@ -217,6 +268,13 @@ public class DiagnosticService {
                 .status(s.getStatus().name())
                 .uploadedAt(s.getUploadedAt())
                 .reportReady(s.getStatus() == ScanUpload.ScanStatus.COMPLETED)
+                .contentType(s.getContentType())
+                .fileSizeBytes(s.getFileSizeBytes())
+                .pipeline(s.getPipeline())
+                .analysisStartedAt(s.getAnalysisStartedAt())
+                .analysisAttempts(s.attempts())
+                .failureCode(s.getFailureCode())
+                .retryable(retryable(s))
                 .build();
     }
 
@@ -229,6 +287,10 @@ public class DiagnosticService {
                         .severity(f.getSeverity() != null ? f.getSeverity().name() : null)
                         .location(f.getLocation())
                         .boundingBox(f.getBoundingBox())
+                        .sourceChunkId(f.getSourceChunkId())
+                        .sourceTitle(f.getSourceTitle())
+                        .sourceUrl(f.getSourceUrl())
+                        .evidenceExcerpt(f.getEvidenceExcerpt())
                         .build())
                 .collect(Collectors.toList());
 
@@ -239,7 +301,7 @@ public class DiagnosticService {
                 .summary(r.getSummary())
                 .overallConfidence(r.getOverallConfidence())
                 .findings(findings)
-                .reportPdfUrl(r.getReportPdfUrl())
+                .reportPdfUrl(pdfReportService.accessUrl(r.getReportPdfUrl()))
                 .generatedAt(r.getGeneratedAt())
                 .build();
     }

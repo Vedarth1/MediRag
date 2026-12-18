@@ -6,12 +6,14 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
+import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -40,6 +42,7 @@ public class ReportTextExtractionService {
     );
 
     private static final int MIN_EXTRACTABLE_LENGTH = 50;
+    private static final int MAX_EXTRACTABLE_LENGTH = 24000;
 
     public boolean isReportFile(String contentType) {
         if (contentType == null) return false;
@@ -50,10 +53,10 @@ public class ReportTextExtractionService {
      * Extracts raw text from a MultipartFile upload.
      */
     public String extractText(MultipartFile file) {
-        try {
-            return extractText(file.getInputStream(), file.getContentType(), file.getOriginalFilename(), file.getSize());
+        try (InputStream stream = file.getInputStream()) {
+            return extractText(stream, file.getContentType(), file.getOriginalFilename(), file.getSize());
         } catch (IOException e) {
-            log.error("IO error reading multipart file: {}", e.getMessage());
+            log.error("Multipart read failed");
             throw new ReportExtractionException("Failed to read uploaded file: " + e.getMessage());
         }
     }
@@ -69,42 +72,32 @@ public class ReportTextExtractionService {
      */
     public String extractText(InputStream stream, String contentType,
                                String fileName, long size) {
-        log.info("Extracting text from report: fileName={}, contentType={}, size={}bytes",
-                fileName, contentType, size);
+        return extractPages(stream, contentType).stream().map(ReportPage::text).collect(Collectors.joining("\n"));
+    }
 
+    public record ReportPage(Integer pageNumber, String text) {}
+
+    /** Page numbers are only available for PDFs; DOCX/TXT have no fixed pagination. */
+    public List<ReportPage> extractPages(InputStream stream, String contentType) {
         try {
-            String raw = switch (contentType) {
-                case "application/pdf" -> extractFromPdf(stream);
-                case "application/vnd.openxmlformats-officedocument"
-                        + ".wordprocessingml.document"
-                        -> extractFromDocx(stream);
-                case "text/plain" -> extractFromTxt(stream);
-                default -> throw new ReportExtractionException(
-                        "Unsupported report type: " + contentType +
-                        ". Supported: PDF, DOCX, TXT");
+            List<ReportPage> pages = switch (contentType) {
+                case "application/pdf" -> extractPdfPages(stream);
+                case "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ->
+                        List.of(new ReportPage(null, clean(extractFromDocx(stream))));
+                case "text/plain" -> List.of(new ReportPage(null, clean(extractFromTxt(stream))));
+                default -> throw new ReportExtractionException("Unsupported report format");
             };
-
-            String cleaned = clean(raw);
-
-            if (cleaned.length() < MIN_EXTRACTABLE_LENGTH) {
-                throw new ReportExtractionException(
-                        "Extracted text too short (" + cleaned.length() + " chars). " +
-                        "The file may be empty, image-only, or password-protected.");
-            }
-
-            log.info("Extracted {} chars from {}", cleaned.length(), fileName);
-            return cleaned;
-
-        } catch (ReportExtractionException e) {
-            throw e;
-        } catch (IOException e) {
-            log.error("IO error extracting text from {}: {}", fileName, e.getMessage());
-            throw new ReportExtractionException(
-                    "Failed to read file '" + fileName + "': " + e.getMessage());
-        } catch (Exception e) {
-            log.error("Unexpected error extracting text from {}: {}", fileName, e.getMessage(), e);
-            throw new ReportExtractionException(
-                    "Unexpected error processing '" + fileName + "': " + e.getMessage());
+            int length = pages.stream().mapToInt(page -> page.text().length()).sum();
+            if (length > MAX_EXTRACTABLE_LENGTH) throw new ReportExtractionException("Report exceeds supported text length");
+            if (length < MIN_EXTRACTABLE_LENGTH) throw new ReportExtractionException("Report contains insufficient extractable text");
+            return pages.stream().filter(page -> !page.text().isBlank()).toList();
+        } catch (ReportExtractionException ex) {
+            throw ex;
+        } catch (IOException ex) {
+            throw new ReportExtractionException("Report could not be read", true);
+        } catch (Exception ex) {
+            log.error("Report text extraction failed");
+            throw new ReportExtractionException("Unable to extract report text");
         }
     }
 
@@ -131,37 +124,42 @@ public class ReportTextExtractionService {
 
     // ── Extractors ───────────────────────────────────────────────────────
 
-    private String extractFromPdf(InputStream stream) throws IOException {
-        try (PDDocument doc = PDDocument.load(stream)) {
-            if (doc.isEncrypted()) {
-                throw new ReportExtractionException(
-                        "PDF is password-protected. Please upload an unencrypted file.");
-            }
-
+    private List<ReportPage> extractPdfPages(InputStream stream) throws IOException {
+        try (PDDocument doc = PDDocument.load(stream, org.apache.pdfbox.io.MemoryUsageSetting.setupMixed(8 * 1024 * 1024))) {
+            if (doc.isEncrypted()) throw new ReportExtractionException("PDF is password-protected");
+            if (doc.getNumberOfPages() > 50) throw new ReportExtractionException("PDF exceeds supported page count");
             PDFTextStripper stripper = new PDFTextStripper();
             stripper.setSortByPosition(true);
-
-            String text = stripper.getText(doc);
-
-            if (text == null || text.isBlank()) {
-                throw new ReportExtractionException(
-                        "PDF contains no extractable text. It may be a scanned image PDF. " +
-                        "Please upload a text-based PDF or a TXT/DOCX version of the report.");
+            List<ReportPage> pages = new ArrayList<>();
+            int length = 0;
+            for (int page = 1; page <= doc.getNumberOfPages(); page++) {
+                stripper.setStartPage(page);
+                stripper.setEndPage(page);
+                String text = stripper.getText(doc);
+                length += text.length();
+                if (length > MAX_EXTRACTABLE_LENGTH) throw new ReportExtractionException("Report exceeds supported text length");
+                pages.add(new ReportPage(page, clean(text)));
             }
-
-            log.debug("PDFBox extracted {} chars across {} pages",
-                    text.length(), doc.getNumberOfPages());
-            return text;
+            return pages;
         }
     }
 
     private String extractFromDocx(InputStream stream) throws IOException {
         try (XWPFDocument doc = new XWPFDocument(stream)) {
-            String text = doc.getParagraphs().stream()
-                    .map(XWPFParagraph::getText)
-                    .filter(t -> t != null && !t.isBlank())
-                    .collect(Collectors.joining(" "));
-
+            StringBuilder textBuilder = new StringBuilder();
+            for (var element : doc.getBodyElements()) {
+                if (element instanceof XWPFParagraph paragraph) {
+                    textBuilder.append(paragraph.getText()).append('\n');
+                } else if (element instanceof XWPFTable table) {
+                    for (var row : table.getRows()) {
+                        for (var cell : row.getTableCells()) textBuilder.append(cell.getText()).append(" | ");
+                        textBuilder.append('\n');
+                        if (textBuilder.length() > MAX_EXTRACTABLE_LENGTH) throw new ReportExtractionException("Report exceeds supported text length");
+                    }
+                }
+                if (textBuilder.length() > MAX_EXTRACTABLE_LENGTH) throw new ReportExtractionException("Report exceeds supported text length");
+            }
+            String text = textBuilder.toString();
             if (text.isBlank()) {
                 throw new ReportExtractionException(
                         "DOCX contains no extractable text. " +
@@ -175,7 +173,10 @@ public class ReportTextExtractionService {
     }
 
     private String extractFromTxt(InputStream stream) throws IOException {
-        byte[] bytes = stream.readAllBytes();
+        byte[] bytes = stream.readNBytes(MAX_EXTRACTABLE_LENGTH * 4 + 1);
+        if (bytes.length > MAX_EXTRACTABLE_LENGTH * 4) {
+            throw new ReportExtractionException("Text file exceeds supported length");
+        }
         if (bytes.length == 0) {
             throw new ReportExtractionException("TXT file is empty.");
         }
@@ -194,15 +195,18 @@ public class ReportTextExtractionService {
                 .replaceAll("\\f", "\n")
                 .replaceAll("\\x00", "")
                 .replaceAll("[ \\t]{2,}", " ")
-                .replaceAll("(?m)^\\s*-?\\s*\\d+\\s*-?\\s*$", "")
                 .trim();
     }
 
     // ── Custom exception ─────────────────────────────────────────────────
 
     public static class ReportExtractionException extends RuntimeException {
-        public ReportExtractionException(String message) {
+        private final boolean retryable;
+        public ReportExtractionException(String message) { this(message, false); }
+        public ReportExtractionException(String message, boolean retryable) {
             super(message);
+            this.retryable = retryable;
         }
+        public boolean isRetryable() { return retryable; }
     }
 }

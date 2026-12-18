@@ -15,10 +15,7 @@ import java.util.Map;
 /**
  * Admin-only endpoints for managing the RAG knowledge base.
  *
- * These endpoints are intentionally not secured with JWT in this
- * implementation — they are internal-only (not exposed through the Gateway
- * to patients) and should be protected at the network level in production.
- * Add role-based access (ROLE_ADMIN) when you implement admin users.
+ * The service security filter restricts this route to ROLE_ADMIN.
  */
 @RestController
 @RequestMapping("/api/diagnostics/admin/knowledge")
@@ -45,8 +42,7 @@ public class KnowledgeAdminController {
     @PostMapping
     public ResponseEntity<Map<String, Object>> ingest(
             @Valid @RequestBody KnowledgeChunkAdminRequest request) {
-        log.info("Knowledge ingestion requested: title='{}', type={}",
-                request.getSourceTitle(), request.getSourceType());
+        log.info("Knowledge ingestion requested");
         try {
             int chunksIngested = ingestionService.ingest(request);
             return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
@@ -56,10 +52,10 @@ public class KnowledgeAdminController {
                     "timestamp", LocalDateTime.now().toString()
             ));
         } catch (Exception e) {
-            log.error("Ingestion failed: {}", e.getMessage(), e);
+            log.error("Knowledge ingestion failed");
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
                     "status", "FAILED",
-                    "error", e.getMessage(),
+                    "error", "Knowledge ingestion failed",
                     "timestamp", LocalDateTime.now().toString()
             ));
         }

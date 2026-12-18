@@ -41,8 +41,7 @@ public class KnowledgeIngestionService {
      */
     @Transactional
     public int ingest(KnowledgeChunkAdminRequest request) {
-        log.info("Starting ingestion: title='{}', type={}, contentLength={}chars",
-                request.getSourceTitle(),
+        log.info("Starting knowledge ingestion: type={}, contentLength={}chars",
                 request.getSourceType(),
                 request.getContent().length());
 
@@ -51,12 +50,11 @@ public class KnowledgeIngestionService {
                 chunkingService.chunkIndexed(request.getContent());
 
         if (indexedChunks.isEmpty()) {
-            log.warn("Chunking produced 0 chunks for '{}' — skipping ingestion",
-                    request.getSourceTitle());
+            log.warn("Knowledge chunking produced no chunks");
             return 0;
         }
 
-        log.info("Chunked '{}' into {} chunks", request.getSourceTitle(), indexedChunks.size());
+        log.info("Knowledge chunking produced {} chunks", indexedChunks.size());
 
         // Step 2 — extract plain text list for batch embedding
         List<String> texts = indexedChunks.stream()
@@ -87,14 +85,13 @@ public class KnowledgeIngestionService {
             float[] embedding = embeddings.get(i);
 
             if (embedding == null) {
-                log.warn("Null embedding at index {} for '{}' — skipping this chunk",
-                        i, request.getSourceTitle());
-                continue;
+                throw new IllegalStateException("Invalid embedding; ingestion aborted");
             }
 
             chunks.add(MedicalKnowledgeChunk.builder()
                     .content(indexed.text())
                     .sourceTitle(request.getSourceTitle())
+                    .sourceUrl(request.getSourceUrl())
                     .sourceType(sourceType)
                     .conditionTag(request.getConditionTag())
                     .chunkIndex(indexed.index())
@@ -104,8 +101,7 @@ public class KnowledgeIngestionService {
 
         knowledgeChunkRepository.saveAll(chunks);
 
-        log.info("Ingested {} chunks from '{}' into knowledge base",
-                chunks.size(), request.getSourceTitle());
+        log.info("Ingested {} knowledge chunks", chunks.size());
 
         return chunks.size();
     }

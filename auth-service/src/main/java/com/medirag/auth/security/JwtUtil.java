@@ -23,10 +23,15 @@ public class JwtUtil {
         this.expirationMs = expirationMs;
     }
 
+    public long getExpirationMs() {
+        return expirationMs;
+    }
+
     // Generate a signed JWT for a user
     public String generateToken(String email, String role, Long userId) {
         return Jwts.builder()
                 .subject(email)
+                .id(java.util.UUID.randomUUID().toString())
                 .claim("role", role)
                 .claim("userId", userId)
                 .issuedAt(new Date())
@@ -36,6 +41,10 @@ public class JwtUtil {
     }
 
     // Extract the email (subject) from a token
+    public String extractTokenId(String token) {
+        return parseClaims(token).getId();
+    }
+
     public String extractEmail(String token) {
         return parseClaims(token).getSubject();
     }

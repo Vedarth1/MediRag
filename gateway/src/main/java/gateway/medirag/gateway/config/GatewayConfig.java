@@ -8,8 +8,14 @@ import reactor.core.publisher.Mono;
 @Configuration
 public class GatewayConfig {
 
+    @Bean
+    public KeyResolver userKeyResolver() {
+        return exchange -> Mono.justOrEmpty(exchange.getRequest().getHeaders().getFirst("X-User-Id"));
+    }
+
     // Rate limit by IP address
     @Bean
+    @org.springframework.context.annotation.Primary
     public KeyResolver ipKeyResolver() {
         return exchange -> {
             String ip = exchange.getRequest()

@@ -10,4 +10,9 @@ public class FindingResponse {
     private String severity;
     private String location;
     private String boundingBox;
+
+    private Long sourceChunkId;
+    private String sourceTitle;
+    private String sourceUrl;
+    private String evidenceExcerpt;
 }

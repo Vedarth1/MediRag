@@ -1,0 +1,77 @@
+"""Synthetic loopback provider used only by the integration test. Never deploy."""
+import json
+import re
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+FAILED_ONCE = set()
+FAILURE_LOCK = threading.Lock()
+
+EXCERPT = "Synthetic reference documents the fictional marker ALPHA for a test fixture."
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+    def do_POST(self):
+        if self.headers.get('Transfer-Encoding', '').lower() == 'chunked':
+            chunks = []
+            while True:
+                count = int(self.rfile.readline().strip().split(b';', 1)[0], 16)
+                if not count:
+                    self.rfile.readline()
+                    break
+                chunks.append(self.rfile.read(count))
+                self.rfile.read(2)
+            raw = b''.join(chunks)
+        else:
+            raw = self.rfile.read(int(self.headers['Content-Length']))
+        body = json.loads(raw)
+        content = body['messages'][-1]['content']
+        if isinstance(content, str) and content.startswith('{'):
+            context = json.loads(content)
+            if 'sources' in context and 'question' in context:
+                question = context['question']
+                # The synthetic fixture selects deterministic text; real providers remain untested.
+                sources = context['sources']
+                marker = 'BETA' if 'BETA' in question or any('BETA' in t['question'] for t in context['history']) else 'ALPHA'
+                selected = next((x for x in sources if marker in x['content']), None)
+                result = {'answer': 'The selected synthetic report mentions '+marker+'.', 'citations': []}
+                if selected:
+                    result['citations'].append({'sourceId': selected['sourceId'], 'excerpt': selected['content'][:500]})
+                if 'fabricate-test-citation' in question and result['citations']:
+                    result['citations'][0]['sourceId'] = -1
+                self.respond(result)
+                return
+        if isinstance(content, str) and 'TRANSIENT_FIXTURE_' in content:
+            marker = re.search(r'TRANSIENT_FIXTURE_[a-zA-Z0-9]+', content)
+            if marker:
+                with FAILURE_LOCK:
+                    first = marker.group() not in FAILED_ONCE
+                    FAILED_ONCE.add(marker.group())
+                if first:
+                    self.send_response(503)
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
+        match = re.search(r'\[chunk ID (\d+)\]', content) if isinstance(content, str) else None
+        result = {'summary': 'Synthetic fixture', 'overallConfidence': 0.5, 'findings': []}
+        if match and EXCERPT in content:
+            result['findings'].append({'condition':'Fictional marker ALPHA', 'confidence':0.5,
+                'severity':'MILD','location':'Synthetic specimen','boundingBox':{'x':0,'y':0,'width':0,'height':0},
+                'sourceChunkId':int(match[1]), 'evidenceExcerpt':EXCERPT})
+        if 'fabricate-test-citation' in content and result['findings']:
+            result['findings'][0]['sourceChunkId'] = -1
+        self.respond(result)
+
+    def respond(self, result):
+        data = json.dumps({'choices':[{'message':{'content':json.dumps(result)}}]}).encode()
+        self.send_response(200)
+        self.send_header('Content-Type','application/json')
+        self.send_header('Content-Length',str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+if __name__ == '__main__':
+    ThreadingHTTPServer(('127.0.0.1', int(os.environ.get('MEDIRAG_FIXTURE_PORT', '18089'))), Handler).serve_forever()

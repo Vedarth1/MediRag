@@ -5,5 +5,6 @@ import lombok.Data;
 @Data
 public class ChatRequest {
     @NotBlank(message = "Message cannot be empty")
+    @jakarta.validation.constraints.Size(max = 2000)
     private String message;
 }

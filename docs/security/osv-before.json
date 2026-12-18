@@ -1,0 +1,1070 @@
+{
+  "phase": "before",
+  "queried_packages": 215,
+  "affected_packages": 54,
+  "unique_advisories": 398,
+  "results": [
+    {
+      "ecosystem": "Maven",
+      "name": "ch.qos.logback:logback-core",
+      "version": "1.5.6",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-25qh-j22f-pwp8",
+        "GHSA-6v67-2wr5-gvf4",
+        "GHSA-jhq6-gfmj-v8fx",
+        "GHSA-p47f-322f-whfh",
+        "GHSA-pr98-23f8-jwxv",
+        "GHSA-qqpg-mvqg-649v"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.fasterxml.jackson.core:jackson-core",
+      "version": "2.17.1",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-72hv-8253-57qq",
+        "GHSA-7hhh-6rmp-j9qf",
+        "GHSA-p6pp-m3f8-5c89",
+        "GHSA-r7wm-3cxj-wff9"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.fasterxml.jackson.core:jackson-databind",
+      "version": "2.17.1",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-3pjw-73gf-8qr5",
+        "GHSA-5gvw-p9qm-jgwh",
+        "GHSA-5jmj-h7xm-6q6v",
+        "GHSA-cxp5-3px4-pw24",
+        "GHSA-gx83-3vf8-gh7j",
+        "GHSA-hgj6-7826-r7m5",
+        "GHSA-j3rv-43j4-c7qm",
+        "GHSA-q4xh-88c3-wmh7",
+        "GHSA-rmj7-2vxq-3g9f",
+        "GHSA-vvgp-rfg2-7rr6",
+        "GHSA-wjgm-6hv5-3cvf",
+        "GHSA-wv8q-qhhj-9h54"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "com.google.guava:guava",
+      "version": "32.1.3-jre",
+      "modules": [
+        "diagnostic-service"
+      ],
+      "ids": [
+        "GHSA-xxph-c9ww-hj94"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.micrometer:micrometer-core",
+      "version": "1.13.0",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-g3pr-3p32-fp23"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.minio:minio",
+      "version": "8.5.7",
+      "modules": [
+        "diagnostic-service"
+      ],
+      "ids": [
+        "GHSA-h7rh-xfpj-hpcm"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-codec",
+      "version": "4.1.110.Final",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-3p8m-j85q-pgmj",
+        "GHSA-558v-64gr-wgg4",
+        "GHSA-mj4r-2hfc-f8p6"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-codec-dns",
+      "version": "4.1.110.Final",
+      "modules": [
+        "gateway"
+      ],
+      "ids": [
+        "GHSA-cm33-6792-r9fm",
+        "GHSA-mfg7-5gfp-c4w3"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-codec-http",
+      "version": "4.1.110.Final",
+      "modules": [
+        "gateway"
+      ],
+      "ids": [
+        "GHSA-38f8-5428-x5cv",
+        "GHSA-4mp9-239f-g9hg",
+        "GHSA-57rv-r2g8-2cj3",
+        "GHSA-6cqp-g7gg-8hr5",
+        "GHSA-6jqx-86gh-f27w",
+        "GHSA-84h7-rjj3-6jx4",
+        "GHSA-8c42-7qj2-3j46",
+        "GHSA-f6hv-jmp6-3vwv",
+        "GHSA-fghv-69vj-qj49",
+        "GHSA-gcjf-9mgh-3p7g",
+        "GHSA-hvcg-qmg6-jm4c",
+        "GHSA-jppx-w49h-x2qq",
+        "GHSA-m4cv-j2px-7723",
+        "GHSA-mvh2-crg5-v77c",
+        "GHSA-pwqr-wmgm-9rr8",
+        "GHSA-q4f6-jm68-57ww",
+        "GHSA-v8h7-rr48-vmmv",
+        "GHSA-xxqh-mfjm-7mv9"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-codec-http2",
+      "version": "4.1.110.Final",
+      "modules": [
+        "gateway"
+      ],
+      "ids": [
+        "GHSA-563q-j3cm-6jxm",
+        "GHSA-5x3r-wrvg-rp6q",
+        "GHSA-93wv-jw9v-4972",
+        "GHSA-c2gf-v879-257j",
+        "GHSA-c69g-56f8-xwqj",
+        "GHSA-f6hv-jmp6-3vwv",
+        "GHSA-prj3-ccx8-p6x4",
+        "GHSA-w9fj-cfpg-grvv"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-common",
+      "version": "4.1.110.Final",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-389x-839f-4rhx",
+        "GHSA-xq3w-v528-46rv"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-handler",
+      "version": "4.1.110.Final",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-3qp7-7mw8-wx86",
+        "GHSA-4g8c-wm8x-jfhw",
+        "GHSA-c4c3-7fpv-j4q5",
+        "GHSA-c653-97m9-rcg9",
+        "GHSA-fccg-mwvh-qqg4",
+        "GHSA-x4gw-5cx5-pgmh"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-handler-proxy",
+      "version": "4.1.110.Final",
+      "modules": [
+        "gateway"
+      ],
+      "ids": [
+        "GHSA-45q3-82m4-75jr"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-resolver-dns",
+      "version": "4.1.110.Final",
+      "modules": [
+        "gateway"
+      ],
+      "ids": [
+        "GHSA-5pvg-856g-cp85",
+        "GHSA-676x-f7gg-47vc",
+        "GHSA-xmv7-r254-6q78"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.netty:netty-transport-native-epoll",
+      "version": "4.1.110.Final",
+      "modules": [
+        "gateway"
+      ],
+      "ids": [
+        "GHSA-w573-9ffj-6ff9"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "io.projectreactor.netty:reactor-netty-http",
+      "version": "1.1.19",
+      "modules": [
+        "gateway"
+      ],
+      "ids": [
+        "GHSA-4q2v-9p7v-3v22"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.apache.commons:commons-compress",
+      "version": "1.24.0",
+      "modules": [
+        "diagnostic-service"
+      ],
+      "ids": [
+        "GHSA-4265-ccf5-phj5",
+        "GHSA-4g9r-vxhx-9pgx"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.apache.commons:commons-lang3",
+      "version": "3.14.0",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-j288-q9x7-2f5v"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.apache.logging.log4j:log4j-api",
+      "version": "2.23.1",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-qv9r-c865-cp47"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.apache.poi:poi-ooxml",
+      "version": "5.3.0",
+      "modules": [
+        "diagnostic-service"
+      ],
+      "ids": [
+        "GHSA-gmg8-593g-7mv3"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.apache.tomcat.embed:tomcat-embed-core",
+      "version": "10.1.24",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-23hv-mwm6-g8jf",
+        "GHSA-25xr-qj8w-c4vf",
+        "GHSA-27hp-xhwr-wr2m",
+        "GHSA-3p2h-wqq4-wf4h",
+        "GHSA-42wg-hm62-jcwg",
+        "GHSA-563x-q5rq-57qp",
+        "GHSA-5j33-cvvr-w245",
+        "GHSA-5m62-pw8w-7w9f",
+        "GHSA-5mp6-jrq3-r938",
+        "GHSA-5v3h-fjv2-54fg",
+        "GHSA-7895-gffq-w6jq",
+        "GHSA-7jqf-v358-p8g7",
+        "GHSA-83qj-6fr2-vhqg",
+        "GHSA-9m3c-qcxr-9x87",
+        "GHSA-9m89-8frq-c98c",
+        "GHSA-9xv2-5v5q-p794",
+        "GHSA-ff77-26x5-69cr",
+        "GHSA-fpj8-gq4v-p354",
+        "GHSA-fv25-8xcx-gqjc",
+        "GHSA-gcx9-497g-6cp6",
+        "GHSA-gqp3-2cvr-x8m3",
+        "GHSA-gx5v-xp9w-j4cg",
+        "GHSA-h2fw-rfh5-95r3",
+        "GHSA-h3gc-qfqq-6h8f",
+        "GHSA-h3x4-894j-xpx5",
+        "GHSA-h6fc-48rj-7qqh",
+        "GHSA-h792-v28v-ppgr",
+        "GHSA-hgrr-935x-pq79",
+        "GHSA-mgp5-rv84-w37q",
+        "GHSA-mqg3-r7h5-24x4",
+        "GHSA-r29c-68gh-xp6x",
+        "GHSA-rv64-5gf8-9qq8",
+        "GHSA-vfww-5hm6-hx2j",
+        "GHSA-wc4r-xq3c-5cf3",
+        "GHSA-wm9w-rjj3-j356",
+        "GHSA-wmwf-9ccg-fff5",
+        "GHSA-wr62-c79q-cv37",
+        "GHSA-x4m4-345f-5h5g"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.bouncycastle:bcprov-jdk18on",
+      "version": "1.76",
+      "modules": [
+        "diagnostic-service"
+      ],
+      "ids": [
+        "GHSA-4h8f-2wvx-gg5w",
+        "GHSA-574f-3g2m-x479",
+        "GHSA-67mf-3cr5-8w23",
+        "GHSA-8xfc-gm6g-vgpv",
+        "GHSA-9pwp-9qqc-pr26",
+        "GHSA-c3fc-8qff-9hwx",
+        "GHSA-m44j-cfrm-g8qc",
+        "GHSA-p93r-85wp-75v3",
+        "GHSA-qp49-qgx5-5m26",
+        "GHSA-v435-xc8x-wvr9"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.bouncycastle:bcprov-jdk18on",
+      "version": "1.78",
+      "modules": [
+        "gateway"
+      ],
+      "ids": [
+        "GHSA-574f-3g2m-x479",
+        "GHSA-9pwp-9qqc-pr26",
+        "GHSA-c3fc-8qff-9hwx",
+        "GHSA-p93r-85wp-75v3",
+        "GHSA-qp49-qgx5-5m26"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.postgresql:postgresql",
+      "version": "42.7.3",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-98qh-xjc8-98pq"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework.boot:spring-boot",
+      "version": "3.3.0",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-rc42-6c7j-7h5r",
+        "GHSA-wwpq-f5c3-7hvx"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework.boot:spring-boot-autoconfigure",
+      "version": "3.3.0",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-ggg2-9786-hwc8"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework.boot:spring-boot-starter-actuator",
+      "version": "3.3.0",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-mgvc-8q2h-5pgc"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework.cloud:spring-cloud-gateway-server",
+      "version": "4.1.4",
+      "modules": [
+        "gateway"
+      ],
+      "ids": [
+        "GHSA-6j2q-c73v-97c5",
+        "GHSA-fwxx-wv44-7qfg"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework.data:spring-data-commons",
+      "version": "3.3.0",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-5m4m-73w9-8433",
+        "GHSA-5vpf-xvv7-c8vh",
+        "GHSA-9fw2-h3hf-293r"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework.data:spring-data-keyvalue",
+      "version": "3.3.0",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-xg2j-3hj6-pc24"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework.security:spring-security-core",
+      "version": "6.3.0",
+      "modules": [
+        "appointment-service",
+        "diagnostic-service",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-hmqf-wpq9-jq83",
+        "GHSA-q3v6-hm2v-pw99",
+        "GHSA-vxf7-qj7q-83fh"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework.security:spring-security-crypto",
+      "version": "6.3.0",
+      "modules": [
+        "appointment-service",
+        "diagnostic-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-mg83-c7gq-rv5c"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework.security:spring-security-web",
+      "version": "6.3.0",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-293q-567p-wmwq",
+        "GHSA-c4q5-6c82-3qpw",
+        "GHSA-mf92-479x-3373",
+        "GHSA-x2r2-rvhq-2mqv"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework:spring-context",
+      "version": "6.1.8",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-4gc7-5j7h-4qph",
+        "GHSA-4wp7-92pw-q264"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework:spring-core",
+      "version": "6.1.8",
+      "modules": [
+        "appointment-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-659m-px2c-25wj",
+        "GHSA-jmp9-x22r-554x"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework:spring-expression",
+      "version": "6.1.8",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-9f52-rjqv-25qv",
+        "GHSA-r5w3-xv2f-j59q",
+        "GHSA-wxpp-56q6-5pcg"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework:spring-web",
+      "version": "6.1.8",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "gateway",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-2rmj-mq67-h97g",
+        "GHSA-4gc7-5j7h-4qph",
+        "GHSA-549f-4rpc-3rw9",
+        "GHSA-6r3c-xf4w-jxjm"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework:spring-webflux",
+      "version": "6.1.8",
+      "modules": [
+        "gateway"
+      ],
+      "ids": [
+        "GHSA-4773-3jfm-qmx3",
+        "GHSA-4hfh-6x8g-gwpp",
+        "GHSA-5843-p793-ghmm",
+        "GHSA-6hcq-hmm3-jj3c",
+        "GHSA-6p4f-wcwh-5vvm",
+        "GHSA-72pg-x5f8-j25j",
+        "GHSA-83f7-v6px-pp3h",
+        "GHSA-9qf2-26p9-2q2q",
+        "GHSA-cjpg-rgq5-fr37",
+        "GHSA-cx7f-g6mp-7hqm",
+        "GHSA-g5vr-rgqm-vf78",
+        "GHSA-h3qp-gqrc-q736",
+        "GHSA-mq64-j8f9-9gcj",
+        "GHSA-wg35-8jpf-2xv3",
+        "GHSA-x23c-287f-qqv5"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.springframework:spring-webmvc",
+      "version": "6.1.8",
+      "modules": [
+        "appointment-service",
+        "auth-service",
+        "diagnostic-service",
+        "health-service",
+        "mental-health-service"
+      ],
+      "ids": [
+        "GHSA-3chg-m5w7-qfv5",
+        "GHSA-4773-3jfm-qmx3",
+        "GHSA-6hcq-hmm3-jj3c",
+        "GHSA-6p4f-wcwh-5vvm",
+        "GHSA-72pg-x5f8-j25j",
+        "GHSA-957g-f97v-vppc",
+        "GHSA-cjpg-rgq5-fr37",
+        "GHSA-cx7f-g6mp-7hqm",
+        "GHSA-g5vr-rgqm-vf78",
+        "GHSA-h3qp-gqrc-q736",
+        "GHSA-mq64-j8f9-9gcj",
+        "GHSA-pc63-qcmh-9cmg",
+        "GHSA-r936-gwx5-v52f",
+        "GHSA-wg35-8jpf-2xv3",
+        "GHSA-x23c-287f-qqv5"
+      ]
+    },
+    {
+      "ecosystem": "Maven",
+      "name": "org.xerial.snappy:snappy-java",
+      "version": "1.1.10.5",
+      "modules": [
+        "diagnostic-service"
+      ],
+      "ids": [
+        "GHSA-gwq9-9ffj-mvrv",
+        "GHSA-q233-g92q-qxp6",
+        "GHSA-xqrx-qh46-34m7"
+      ]
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "anyio",
+      "version": "4.12.1",
+      "modules": [
+        "embedding-service"
+      ],
+      "ids": [
+        "GHSA-5p39-cfhj-2xmp",
+        "GHSA-82r6-8w77-94w6",
+        "PYSEC-2026-4024",
+        "PYSEC-2026-4025"
+      ]
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "certifi",
+      "version": "2026.6.17",
+      "modules": [
+        "embedding-service"
+      ],
+      "ids": [
+        "GHSA-6q48-6c7w-9gw2",
+        "PYSEC-2026-4320"
+      ]
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "filelock",
+      "version": "3.19.1",
+      "modules": [
+        "embedding-service"
+      ],
+      "ids": [
+        "GHSA-22wc-j8c9-7gxg",
+        "GHSA-386w-3w6q-9c53",
+        "GHSA-57mc-wxv7-332q",
+        "GHSA-5qxg-3g64-7g62",
+        "GHSA-69hj-f68j-2879",
+        "GHSA-6hxh-7x44-pwfg",
+        "GHSA-6w8w-m5rc-xhvp",
+        "GHSA-7mx6-8qvh-pvc4",
+        "GHSA-8f2v-28m2-26xx",
+        "GHSA-8gxc-gmm5-cjc4",
+        "GHSA-8mx5-7m5m-r77g",
+        "GHSA-c7vg-7rqj-fjhq",
+        "GHSA-cx2x-xp53-fq3w",
+        "GHSA-f37p-fqrx-f498",
+        "GHSA-f65c-c2qh-wf3m",
+        "GHSA-fff3-xpx8-wvvv",
+        "GHSA-fmp2-7mgr-gp5h",
+        "GHSA-gqj6-5294-r46r",
+        "GHSA-h4mc-mqxc-5vrm",
+        "GHSA-hjx8-83j4-9x3q",
+        "GHSA-j77v-qg7h-37qr",
+        "GHSA-jcqr-c9r9-vgjh",
+        "GHSA-jw9g-h6rh-jp8v",
+        "GHSA-q5j8-xrw5-8mhf",
+        "GHSA-qg3h-xpfc-449f",
+        "GHSA-qhq2-c99f-cqjv",
+        "GHSA-qmgc-5h2g-mvrw",
+        "GHSA-v72p-9mx4-gh3c",
+        "GHSA-vggp-mrgc-7g8j",
+        "GHSA-w853-jp5j-5j7f",
+        "GHSA-x3f4-g3q6-f985",
+        "PYSEC-2026-1374",
+        "PYSEC-2026-1375"
+      ]
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "fsspec",
+      "version": "2025.10.0",
+      "modules": [
+        "embedding-service"
+      ],
+      "ids": [
+        "GHSA-27vj-qcqg-25rc",
+        "PYSEC-2026-4217"
+      ]
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "pillow",
+      "version": "11.3.0",
+      "modules": [
+        "embedding-service"
+      ],
+      "ids": [
+        "GHSA-22hg-r758-rrw9",
+        "GHSA-24rc-8hj2-v98c",
+        "GHSA-254f-3936-288h",
+        "GHSA-27h8-gf7j-v5hc",
+        "GHSA-332p-7hrc-92wf",
+        "GHSA-3j72-p6qg-6xp7",
+        "GHSA-4558-3h8r-v8xp",
+        "GHSA-45hq-cxwh-f6vc",
+        "GHSA-462x-pgg6-55fp",
+        "GHSA-4rm8-3hmm-39fg",
+        "GHSA-4rr5-89j8-mwwm",
+        "GHSA-4x4j-2g7c-83w6",
+        "GHSA-58r4-6rv3-gfh8",
+        "GHSA-5x8w-8jj5-q52h",
+        "GHSA-5x94-69rx-g8h2",
+        "GHSA-5xm2-6676-qcp9",
+        "GHSA-5xmw-vc9v-4wf2",
+        "GHSA-62p4-gmf7-7g93",
+        "GHSA-654x-cwwv-5j9c",
+        "GHSA-65qm-jvmh-6pqg",
+        "GHSA-6r8x-57c9-28j4",
+        "GHSA-74r2-7ff9-mjj2",
+        "GHSA-78g4-xqwv-q3g8",
+        "GHSA-7mwm-ghpf-9vrm",
+        "GHSA-8g5g-8vmr-9782",
+        "GHSA-8v84-f9pq-wr9x",
+        "GHSA-9hw9-ch79-4vh6",
+        "GHSA-9v9v-9qvf-h2hj",
+        "GHSA-c6hw-5grf-ff96",
+        "GHSA-cfh3-3jmp-rvhc",
+        "GHSA-f2g6-542v-9j58",
+        "GHSA-fc9g-5qg7-mf45",
+        "GHSA-fj7v-r99m-22gq",
+        "GHSA-g4qv-2jxx-769h",
+        "GHSA-g7cr-3p24-7wf7",
+        "GHSA-g842-9rc4-69pw",
+        "GHSA-gg2r-wvfm-q9rx",
+        "GHSA-j4m9-6w36-pw47",
+        "GHSA-jg86-v3jv-hrpm",
+        "GHSA-jjj6-mw9f-p565",
+        "GHSA-mrfp-p49p-3hf2",
+        "GHSA-p4wg-p73j-c528",
+        "GHSA-p8hx-v2p6-rp84",
+        "GHSA-pchr-8j38-3x4p",
+        "GHSA-phj9-mv4w-65pm",
+        "GHSA-pwv6-vv43-88gr",
+        "GHSA-q45j-58j2-45rg",
+        "GHSA-r73j-pqj5-w3x7",
+        "GHSA-rfgq-q3w2-pmv2",
+        "GHSA-v9pv-5gc8-w2m6",
+        "GHSA-vjc4-5qp5-m44j",
+        "GHSA-vx6w-vv9f-6gvg",
+        "GHSA-w889-685w-c8fh",
+        "GHSA-whj4-6x5x-4v2j",
+        "GHSA-wjx4-4jcj-g98j",
+        "GHSA-wqgw-9xfh-qf2g",
+        "GHSA-xcvg-w56q-r89m",
+        "GHSA-xgh8-jp6q-p5x8",
+        "GHSA-xj96-63gp-2gmr",
+        "GHSA-xvh5-g6gv-559v",
+        "PYSEC-2026-165",
+        "PYSEC-2026-2249",
+        "PYSEC-2026-2250",
+        "PYSEC-2026-2251",
+        "PYSEC-2026-2252",
+        "PYSEC-2026-2253",
+        "PYSEC-2026-2254",
+        "PYSEC-2026-2255",
+        "PYSEC-2026-2256",
+        "PYSEC-2026-2257",
+        "PYSEC-2026-2874",
+        "PYSEC-2026-3451",
+        "PYSEC-2026-3453",
+        "PYSEC-2026-3454",
+        "PYSEC-2026-3493",
+        "PYSEC-2026-3494",
+        "PYSEC-2026-3495",
+        "PYSEC-2026-3496",
+        "PYSEC-2026-4326",
+        "PYSEC-2026-4327",
+        "PYSEC-2026-4328",
+        "PYSEC-2026-4329",
+        "PYSEC-2026-4330",
+        "PYSEC-2026-4331",
+        "PYSEC-2026-4332",
+        "PYSEC-2026-4334",
+        "PYSEC-2026-4335",
+        "PYSEC-2026-4336",
+        "PYSEC-2026-4337",
+        "PYSEC-2026-4338",
+        "PYSEC-2026-4339",
+        "PYSEC-2026-4340",
+        "PYSEC-2026-4341",
+        "PYSEC-2026-4342",
+        "PYSEC-2026-4343",
+        "PYSEC-2026-4363"
+      ]
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "pip",
+      "version": "21.2.4",
+      "modules": [
+        "embedding-service"
+      ],
+      "ids": [
+        "GHSA-4xh5-x5gv-qwph",
+        "GHSA-58qw-9mgm-455v",
+        "GHSA-6vgw-5pg2-w6jp",
+        "GHSA-jp4c-xjxw-mgf9",
+        "GHSA-mq26-g339-26xf",
+        "GHSA-qwm4-qh6w-59xr",
+        "GHSA-wf93-45jw-7689",
+        "PYSEC-2023-228",
+        "PYSEC-2026-1795",
+        "PYSEC-2026-1796",
+        "PYSEC-2026-196",
+        "PYSEC-2026-2875",
+        "PYSEC-2026-2876",
+        "PYSEC-2026-3721"
+      ]
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "python-dotenv",
+      "version": "1.2.1",
+      "modules": [
+        "embedding-service"
+      ],
+      "ids": [
+        "GHSA-mf9w-mj56-hr94",
+        "PYSEC-2026-2270"
+      ]
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "requests",
+      "version": "2.32.5",
+      "modules": [
+        "embedding-service"
+      ],
+      "ids": [
+        "GHSA-gc5v-m9x4-r6x2",
+        "PYSEC-2026-2275"
+      ]
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "sentence-transformers",
+      "version": "3.1.1",
+      "modules": [
+        "embedding-service"
+      ],
+      "ids": [
+        "GHSA-jhr6-gm9c-rqjv",
+        "PYSEC-2026-4164"
+      ]
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "setuptools",
+      "version": "58.0.4",
+      "modules": [
+        "embedding-service"
+      ],
+      "ids": [
+        "GHSA-5rjg-fvgr-3xxf",
+        "GHSA-cx63-2mw6-8hw5",
+        "GHSA-h35f-9h28-mq5c",
+        "GHSA-r9hx-vwmv-q579",
+        "GHSA-xmj3-9gf7-h52w",
+        "PYSEC-2022-43012",
+        "PYSEC-2025-49",
+        "PYSEC-2026-1918",
+        "PYSEC-2026-3447"
+      ]
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "starlette",
+      "version": "0.38.6",
+      "modules": [
+        "embedding-service"
+      ],
+      "ids": [
+        "GHSA-2c2j-9gv5-cj73",
+        "GHSA-82w8-qh3p-5jfq",
+        "GHSA-86qp-5c8j-p5mr",
+        "GHSA-f96h-pmfr-66vw",
+        "GHSA-jp82-jpqv-5vv3",
+        "GHSA-wqp7-x3pw-xc5r",
+        "GHSA-x746-7m8f-x49c",
+        "PYSEC-2026-161",
+        "PYSEC-2026-1941",
+        "PYSEC-2026-1943",
+        "PYSEC-2026-2280",
+        "PYSEC-2026-2281",
+        "PYSEC-2026-248",
+        "PYSEC-2026-249"
+      ]
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "torch",
+      "version": "2.4.1",
+      "modules": [
+        "embedding-service"
+      ],
+      "ids": [
+        "GHSA-3749-ghw9-m3mg",
+        "GHSA-53q9-r3pm-6pq6",
+        "GHSA-63cw-57p8-fm3p",
+        "GHSA-887c-mr87-cxwp",
+        "GHSA-c678-jfcj-6jmf",
+        "GHSA-f4hp-rmr7-r7v8",
+        "GHSA-qfhq-4f3w-5fph",
+        "GHSA-rrmf-rvhw-rf47",
+        "GHSA-vgrw-7cvw-pwgx",
+        "GHSA-x3gm-94wq-g975",
+        "PYSEC-2024-259",
+        "PYSEC-2025-191",
+        "PYSEC-2025-198",
+        "PYSEC-2025-203",
+        "PYSEC-2025-204",
+        "PYSEC-2025-205",
+        "PYSEC-2025-206",
+        "PYSEC-2025-207",
+        "PYSEC-2025-208",
+        "PYSEC-2025-209",
+        "PYSEC-2025-41",
+        "PYSEC-2026-139",
+        "PYSEC-2026-1970",
+        "PYSEC-2026-2286"
+      ]
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "transformers",
+      "version": "4.57.6",
+      "modules": [
+        "embedding-service"
+      ],
+      "ids": [
+        "GHSA-29pf-2h5f-8g72",
+        "GHSA-69w3-r845-3855",
+        "GHSA-fgcw-684q-jj6r",
+        "GHSA-x9r9-c232-4q39",
+        "GHSA-xrqw-3rrv-vx5w",
+        "PYSEC-2025-217",
+        "PYSEC-2026-2288",
+        "PYSEC-2026-2289",
+        "PYSEC-2026-2290",
+        "PYSEC-2026-3929",
+        "PYSEC-2026-4174"
+      ]
+    },
+    {
+      "ecosystem": "PyPI",
+      "name": "urllib3",
+      "version": "2.6.3",
+      "modules": [
+        "embedding-service"
+      ],
+      "ids": [
+        "GHSA-8988-9cw3-xx77",
+        "GHSA-gh4c-6fx4-qh6g",
+        "GHSA-mf9v-mfxr-j63j",
+        "GHSA-qccp-gfcp-xxvc",
+        "GHSA-vxq7-64xx-v4gw",
+        "PYSEC-2026-141",
+        "PYSEC-2026-142",
+        "PYSEC-2026-4175",
+        "PYSEC-2026-4176",
+        "PYSEC-2026-4177"
+      ]
+    }
+  ]
+}

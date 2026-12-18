@@ -8,7 +8,8 @@ import java.util.List;
 
 @Entity
 @Table(name = "diagnostic_reports", schema = "diagnostic")
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor

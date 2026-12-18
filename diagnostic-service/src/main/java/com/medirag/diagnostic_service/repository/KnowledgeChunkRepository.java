@@ -19,6 +19,7 @@ public interface KnowledgeChunkRepository extends JpaRepository<MedicalKnowledge
      */
     @Query(value = """
         SELECT * FROM diagnostic.knowledge_chunks
+        WHERE source_url IS NOT NULL AND embedding IS NOT NULL
         ORDER BY embedding <=> CAST(:queryVector AS vector)
         LIMIT :topK
         """, nativeQuery = true)
@@ -35,7 +36,7 @@ public interface KnowledgeChunkRepository extends JpaRepository<MedicalKnowledge
      */
     @Query(value = """
         SELECT * FROM diagnostic.knowledge_chunks
-        WHERE condition_tag = :conditionTag
+        WHERE condition_tag = :conditionTag AND source_url IS NOT NULL AND embedding IS NOT NULL
         ORDER BY embedding <=> CAST(:queryVector AS vector)
         LIMIT :topK
         """, nativeQuery = true)

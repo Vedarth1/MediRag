@@ -149,6 +149,15 @@ public class HealthService {
         return toMealPlanResponse(saved);
     }
 
+    @Transactional
+    public void deleteMyData(String authHeader) {
+        Long userId = extractUserId(authHeader);
+        mealPlanRepository.deleteByUserId(userId);
+        sleepLogRepository.deleteByUserId(userId);
+        profileRepository.deleteByUserId(userId);
+        redisTemplate.delete("mealplans:" + userId);
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────────
 
     private Long extractUserId(String authHeader) {
@@ -163,6 +172,10 @@ public class HealthService {
                 .replaceAll("(?s)```\\s*", "")
                 .trim();
             Map<String, Object> parsed = objectMapper.readValue(clean, Map.class);
+            if (!(parsed.get("meals") instanceof Map<?, ?> meals)
+                    || !meals.keySet().containsAll(java.util.Set.of("breakfast", "lunch", "dinner", "snacks"))) {
+                throw new IllegalArgumentException("Invalid meal structure");
+            }
             
             return MealPlan.builder()
                     .userId(userId)
@@ -175,15 +188,8 @@ public class HealthService {
                     .aiGenerated(isAiGenerated)
                     .build();
         } catch (Exception e) {
-            log.error("Failed to parse AI meal plan response: {}", e.getMessage());
-            // Save raw response so we don't lose the AI output
-            return MealPlan.builder()
-                    .userId(userId)
-                    .date(LocalDate.now())
-                    .totalCalories(2000)
-                    .mealsJson(aiJson)
-                    .aiGenerated(true)
-                    .build();
+            log.error("Invalid meal generation response");
+            throw new IllegalStateException("Invalid meal generation response");
         }
     }
 

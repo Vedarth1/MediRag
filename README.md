@@ -1,71 +1,30 @@
-# MediRAG — AI-Powered Healthcare Platform
+# MediRAG — AI-assisted healthcare backend
 
-A production-ready microservices backend built with Java 21, Spring Boot 3.3, and Docker.
+Java 21 and Spring Boot microservices, FastAPI embeddings, PostgreSQL/pgvector, Redis and private S3 object storage. The API supports patient authentication, appointments, wellness, mental-health conversations and educational report analysis. Diagnostic results require qualified clinical review. The repository is a hardened release candidate with production blockers documented below.
 
-## Architecture
+## Getting started
 
-| Service              | Port | Responsibility                          |
-|----------------------|------|-----------------------------------------|
-| API Gateway          | 8080 | JWT validation, rate limiting, routing  |
-| Auth Service         | 8081 | Registration, login, JWT issuance       |
-| Appointment Service  | 8082 | Bookings, doctor slots, email           |
-| Health & Wellness    | 8083 | Profiles, sleep logs, AI meal plans     |
-| Mental Health        | 8084 | AI chat, relaxation resources           |
-| AI Diagnostic        | 8085 | X-ray upload, Vision AI, MinIO          |
+See [deployment instructions](docs/DEPLOYMENT.md) before running Docker Compose, especially for an existing MinIO installation. Use independent secrets in `.env`, synthetic data and a new local project while testing. Only the gateway and local S3 endpoint are bound to loopback by default. The application requires approved privacy and clinical review for real medical information.
 
-## Infrastructure
+## Medical document workspace
 
-| Component  | Port      | Purpose                          |
-|------------|-----------|----------------------------------|
-| PostgreSQL | 5432      | Primary DB — 5 schemas           |
-| Redis      | 6379      | Cache, JWT sessions, rate limits |
-| MinIO      | 9000/9001 | Object storage for X-ray files   |
+Patients can browse and track their private uploads, retry recoverable failures, and ask questions across up to three completed text reports in a persistent conversation. Validated citations provide source excerpts and PDF page navigation. See [document workspace API](docs/DOCUMENT_WORKSPACE.md) and the [prioritized feature roadmap](docs/FEATURE_ROADMAP.md).
 
-## Prerequisites
+## Engineering documentation
 
-- Docker Desktop
-- Java 21 (for local development)
-- Maven 3.9+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Security audit](docs/SECURITY_AUDIT.md)
+- [Threat model](docs/THREAT_MODEL.md)
+- [Production readiness and release checklist](docs/PRODUCTION_READINESS.md)
+- [RAG evaluation and actual benchmark results](docs/RAG_EVALUATION.md)
+- [Deployment and migrations](docs/DEPLOYMENT.md)
+- [Operations runbook](docs/OPERATIONS_RUNBOOK.md)
+- [Feature verification](docs/FEATURE_VERIFICATION.md)
 
-## Quick Start
+Existing project reports and architecture image remain under `Resources/`. The design now includes Redis session revocation, protected reference ingestion, a persistent diagnostic worker, citations, evidence abstention, owner-scoped deletion, rate limits and structured request telemetry.
 
-1. Clone the repo
-2. Create a `.env` file in the root:
-3. Add the required entries
-4. Start everything:
+## Original project references
 
-```bash
-docker compose up --build
-```
+![Original architecture diagram](Resources/MediRAG.png)
 
-## API Documentation (Swagger UI)
-
-Once running, visit:
-
-- Auth Service: http://localhost:8081/swagger-ui.html
-- Appointment Service: http://localhost:8082/swagger-ui.html
-- Health Service: http://localhost:8083/swagger-ui.html
-- Mental Health Service: http://localhost:8084/swagger-ui.html
-- Diagnostic Service: http://localhost:8085/swagger-ui.html
-- MinIO Console: http://localhost:9001 (minioadmin / minioadmin123)
-
-## Technology Stack
-
-- **Language**: Java 21
-- **Framework**: Spring Boot 3.3.0
-- **Gateway**: Spring Cloud Gateway 2023.0.2 (Netty/reactive)
-- **Database**: PostgreSQL 16 (schema-per-service)
-- **Cache**: Redis 7
-- **Storage**: MinIO (S3-compatible)
-- **AI**: OpenAI GPT-4o (vision), GPT-4o-mini (chat and meals)
-- **Security**: JWT (jjwt 0.12.5), BCrypt
-- **Build**: Maven 3.9, Docker Compose
-- **Docs**: SpringDoc OpenAPI (Swagger UI)
-
-## Architecture
-
-![My Image](https://github.com/Vedarth1/MediRag/blob/main/Resources/MediRAG.png)
-
-## Project Report
-
-https://docs.google.com/document/d/1ulWP9ggSW_vwUgjTTFjhJCC-oYw1BQrm0BAJSodKd2Q
+[Original project report](https://docs.google.com/document/d/1ulWP9ggSW_vwUgjTTFjhJCC-oYw1BQrm0BAJSodKd2Q)

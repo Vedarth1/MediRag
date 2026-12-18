@@ -5,7 +5,8 @@ import lombok.*;
 
 @Entity
 @Table(name = "findings", schema = "diagnostic")
-@Data
+@Getter
+@Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
@@ -36,6 +37,13 @@ public class Finding {
     // e.g. {"x": 120, "y": 80, "width": 200, "height": 150}
     @Column(columnDefinition = "TEXT")
     private String boundingBox;
+
+    private Long sourceChunkId;
+    private String sourceTitle;
+    @Column(length = 2048)
+    private String sourceUrl;
+    @Column(columnDefinition = "TEXT")
+    private String evidenceExcerpt;
 
     public enum Severity {
         NORMAL, MILD, MODERATE, SEVERE, CRITICAL

@@ -25,10 +25,10 @@ public class EmailService {
             message.setSubject("Appointment Confirmed — MediRAG");
             message.setText(buildConfirmationText(appointment));
             mailSender.send(message);
-            log.info("Confirmation email sent to {}", appointment.getPatientEmail());
+            log.info("Booking confirmation sent");
         } catch (Exception e) {
             // Never let email failure break the booking
-            log.error("Failed to send confirmation email: {}", e.getMessage());
+            log.error("Booking confirmation delivery failed");
         }
     }
 
@@ -43,7 +43,7 @@ public class EmailService {
                     + " has been cancelled.");
             mailSender.send(message);
         } catch (Exception e) {
-            log.error("Failed to send cancellation email: {}", e.getMessage());
+            log.error("Cancellation delivery failed");
         }
     }
 

@@ -83,36 +83,36 @@ public class MinioService {
                 }
                 return;
             } catch (Exception e) {
-                log.warn("Attempt {}/{} — bucket {}: {}", attempt, maxRetries, bucketName, e.getMessage());
+                log.warn("Bucket initialization attempt {} of {} failed", attempt, maxRetries);
                 if (attempt < maxRetries) {
                     try { Thread.sleep(3000L * attempt); }
-                    catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                    catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw new IllegalStateException("Storage initialization interrupted"); }
                 } else {
-                    log.error("Could not create bucket {} after {} attempts", bucketName, maxRetries);
+                    throw new IllegalStateException("Storage initialization failed");
                 }
             }
         }
     }
 
     public String uploadScan(MultipartFile file, Long patientId) {
-        try {
+        try (InputStream input = file.getInputStream()) {
             String objectName = "xrays/" + patientId + "/"
-                    + UUID.randomUUID() + "-" + file.getOriginalFilename();
+                    + UUID.randomUUID();
 
             uploadClient.putObject(
                 PutObjectArgs.builder()
                     .bucket(scanBucket)
                     .object(objectName)
-                    .stream(file.getInputStream(), file.getSize(), -1)
+                    .stream(input, file.getSize(), -1)
                     .contentType(file.getContentType())
                     .build()
             );
 
-            log.info("Uploaded to MinIO: {}/{}", scanBucket, objectName);
+            log.info("Scan object uploaded");
             return objectName;
 
         } catch (Exception e) {
-            log.error("MinIO upload failed: {}", e.getMessage());
+            log.error("MinIO upload failed");
             throw new RuntimeException("Failed to upload file: " + e.getMessage());
         }
     }
@@ -132,11 +132,11 @@ public class MinioService {
             );
 
             // REMOVE the replacement hack.
-            log.info("Presigned URL generated: {}", presigned.substring(0, Math.min(presigned.length(), 80)) + "...");
+            log.info("Scan access URL generated");
             return presigned;
 
         } catch (Exception e) {
-            log.error("Failed to generate presigned URL: {}", e.getMessage());
+            log.error("Failed to generate presigned URL");
             throw new RuntimeException("Failed to generate access URL");
         }
     }
@@ -150,7 +150,7 @@ public class MinioService {
             byte[] bytes = stream.readAllBytes();
             return Base64.getEncoder().encodeToString(bytes);
         } catch (Exception e) {
-            log.error("Failed to read file from MinIO: {}", e.getMessage());
+            log.error("Failed to read file from MinIO");
             throw new RuntimeException("Failed to read file from storage");
         }
     }
@@ -165,16 +165,12 @@ public class MinioService {
 
     public void deleteScan(String objectName) {
         try {
-            uploadClient.removeObject(
-                RemoveObjectArgs.builder()
-                        .bucket(scanBucket)
-                        .object(objectName)
-                        .build()
-            );
+            uploadClient.removeObject(RemoveObjectArgs.builder().bucket(scanBucket).object(objectName).build());
         } catch (Exception e) {
-            log.error("Failed to delete {}: {}", objectName, e.getMessage());
+            throw new IllegalStateException("Scan object deletion failed", e);
         }
     }
+
     public java.io.InputStream getFileStream(String objectName) {
     try {
         return uploadClient.getObject(
@@ -184,7 +180,7 @@ public class MinioService {
                 .build()
         );
     } catch (Exception e) {
-        log.error("Failed to stream file from MinIO: {}", e.getMessage());
+        log.error("Failed to stream file from MinIO");
         throw new RuntimeException("Failed to retrieve file from storage");
     }
 }
