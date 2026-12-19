@@ -8,6 +8,8 @@ jobs:
   java:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
+      max-parallel: 2
       matrix:
         service: [auth-service, appointment-service, health-service, mental-health-service, diagnostic-service, gateway]
     services:
@@ -38,13 +40,28 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+          cache-dependency-path: ${{ matrix.service }}/pom.xml
       - name: Generate ephemeral test signing key
         run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - name: Prepare synthetic test schema
         run: docker exec '${{ job.services.postgres.id }}' psql -U medirag -d medirag_db -c 'CREATE SCHEMA IF NOT EXISTS auth;'
       - name: Compile and test
         working-directory: ${{ matrix.service }}
-        run: mvn -B verify
+        shell: bash
+        run: |
+          set -o pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          for attempt in 1 2 3; do
+            if mvn -B -U verify 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'Could not transfer artifact.*(status code: (429|502|503|504)|Connection reset|Read timed out)' "$log"; then
+              exit 1
+            fi
+            echo "Transient Maven repository download failure; retrying after a delay."
+            sleep "$((attempt * 30))"
+          done
   embedding:
     runs-on: ubuntu-latest
     steps:
