@@ -18,7 +18,13 @@ Evaluation run on December 18–19, 2026 against an isolated local stack. Synthe
 
 Total passing Java tests: 31. Total passing integration and browser checks: 84.
 
+Migration 003 was successfully applied repeatedly to the isolated test schema. The final changed diagnostic and gateway test suites also passed from the original repository checkout. A redacted secret scan of the 45-file staged change set found no leaks.
+
 The regression assertions for automatic diagnostic findings were intentionally updated to the safer ingestion receipt and cited question workflow. The initial cancellation test exposed a stale persistence-context race; disabling diagnostic Open EntityManager in View ensures the completion transaction sees a current fenced claim. The rerun passed. A failing OCR subprocess was injected once, then the actual OCR engine was used on owner retry.
+
+## Deployment verification
+
+A complete Linux source compilation and container assembly succeeded using an offline Maven dependency cache populated by the verified tests, with the same Java 21 Alpine runtime, Tesseract installation, non-root user and entry point as the diagnostic Dockerfile. The assembled image reported Java 21.0.13.1, included English OCR data and correctly recognized the synthetic phrase `Synthetic marker ALPHA 108 mg/dL`. The ordinary fresh-network Docker build was stopped during slow Maven dependency prefetch after the OCR package installation succeeded. The complete end-to-end integration tests ran against isolated local services and Docker-backed test infrastructure. A production deployment and a full clean-network Compose rebuild were outside this verification run.
 
 ## Reproducible synthetic corpus
 
@@ -58,7 +64,7 @@ Observed upload-to-COMPLETED times below include polling, local S3, background q
 
 The retrieved text question took 84.2 ms, unrelated abstention 34.6 ms, text-only query with selected image 34.2 ms, and cross-modal question 312.1 ms. A phantom query took 75.9 ms. The cancellation fixture deliberately delayed the completion for three seconds. It verified that no cancelled turn was persisted. Previous-version isolated measurements recorded 777.1 ms for a text document question and 1,374.9 ms queue-to-report. These are individual fixture observations with different test conditions, so the figures are illustrative rather than a controlled benchmark.
 
-The private index reuses OCR results and batched embeddings. The cache regression test verifies that an indexed question invokes neither S3 extraction nor repeat batch embedding. A 384-dimensional float vector occupies approximately 1,536 bytes before row and index overhead. The quota API measures original-file bytes and weighted units per owner. Actual total disk usage additionally includes receipt PDFs, metadata, text, vector storage and backups. The measured run did not record aggregate disk consumption or peak CPU/RSS, and it did not generate billable token usage. Provider usage counters are populated only when the actual response includes token counts.
+The private index reuses OCR results and batched embeddings. The cache regression test verifies that an indexed question invokes neither S3 extraction nor repeat batch embedding. A 384-dimensional float vector occupies approximately 1,536 bytes before row and index overhead. The quota API measures original-file bytes and weighted units per owner. The eleven regenerated primary fixture files occupy 415,584 bytes of encoded input (about 406 KiB). Actual total disk usage additionally includes receipt PDFs, metadata, text, vector storage and backups. The measured run did not record aggregate disk consumption or peak CPU/RSS, and it did not generate billable token usage. Provider usage counters are populated only when the actual response includes token counts.
 
 The local OCR and embedding workflows incurred no external inference fees. For illustration only, the documented preview Qwen 3.8 27B API pricing on the evaluation date was $0.80 per million input tokens and $4.00 per million output tokens. With an assumed 2,000 text input tokens and 700 generated tokens, the arithmetic estimate is $0.0044 for one question. With an assumed 2,000 text tokens, one image at 2,048 input tokens, and 500 output tokens, the estimate is about $0.00524. These are hypothetical, unbilled scenarios. Real prices and token counts vary with the selected provider, model, context and contract. [Groq model card](https://console.groq.com/docs/model/qwen/qwen3.8-27b)
 
