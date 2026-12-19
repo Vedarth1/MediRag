@@ -70,6 +70,13 @@ public class ScanUpload {
     @Column(length = 40)
     private String failureCode;
 
+    private Integer indexVersion;
+    private Integer indexedChunks;
+    @Column(length=24)
+    private String extractionState;
+    @Column(columnDefinition="text")
+    private String pageManifest;
+
     public int attempts() { return analysisAttempts == null ? 0 : analysisAttempts; }
 
     @Column(length = 10)

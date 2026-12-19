@@ -28,3 +28,7 @@ Existing project reports and architecture image remain under `Resources/`. The d
 ![Original architecture diagram](Resources/MediRAG.png)
 
 [Original project report](https://docs.google.com/document/d/1ulWP9ggSW_vwUgjTTFjhJCC-oYw1BQrm0BAJSodKd2Q)
+
+## Multimodal document workspace
+
+Open the gateway at `/workspace/index.html` after deploying and signing in. The workspace supports private documents, scanned-page OCR, report photographs, source-linked queries and explicitly requested visual observations. See [multimodal architecture and deployment](docs/MULTIMODAL_RAG.md) and [evaluation results](docs/MULTIMODAL_EVALUATION.md).

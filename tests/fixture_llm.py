@@ -1,5 +1,8 @@
 """Synthetic loopback provider used only by the integration test. Never deploy."""
 import json
+import base64
+import hashlib
+import time
 import re
 import os
 import threading
@@ -29,14 +32,35 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(int(self.headers['Content-Length']))
         body = json.loads(raw)
         content = body['messages'][-1]['content']
+        if isinstance(content, list):
+            context = json.loads(content[0]['text'])
+            observations = []
+            images = [part for part in content if part.get('type') == 'image_url']
+            for i, part in enumerate(images):
+                mime, encoded = part['image_url']['url'].split(',',1)
+                original = base64.b64decode(encoded, validate=True)
+                digest = re.search(r'expected-sha=([0-9a-f]{64})', context['question'])
+                exact = digest is None or hashlib.sha256(original).hexdigest() == digest.group(1)
+                if exact and original.startswith(b'\x89PNG\r\n\x1a\n') and mime == 'data:image/png;base64':
+                    observations.append({'imageId':i+1,'observation':'Synthetic fixture original PNG received.'})
+            sources=context['textSources']
+            selected=next((s for s in sources if 'ALPHA' in s['content']),None)
+            result={'observations':observations,'citations':[]}
+            if selected:
+                result.update(answer='The synthetic report mentions ALPHA.',citations=[{'sourceId':selected['sourceId'],'excerpt':selected['content'][:500]}])
+            if 'invalid-visual' in context['question']: result['observations']=[{'imageId':99,'observation':'invalid source'}]
+            self.respond(result)
+            return
         if isinstance(content, str) and content.startswith('{'):
             context = json.loads(content)
             if 'sources' in context and 'question' in context:
                 question = context['question']
+                if 'cancel-fixture' in question: time.sleep(3)
                 # The synthetic fixture selects deterministic text; real providers remain untested.
                 sources = context['sources']
                 marker = 'BETA' if 'BETA' in question or any('BETA' in t['question'] for t in context['history']) else 'ALPHA'
                 selected = next((x for x in sources if marker in x['content']), None)
+                if 'orbital velocity' in question: selected=None
                 result = {'answer': 'The selected synthetic report mentions '+marker+'.', 'citations': []}
                 if selected:
                     result['citations'].append({'sourceId': selected['sourceId'], 'excerpt': selected['content'][:500]})

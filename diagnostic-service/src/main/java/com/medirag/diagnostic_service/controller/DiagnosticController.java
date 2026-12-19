@@ -38,6 +38,17 @@ public class DiagnosticController {
         return ResponseEntity.ok(PageResponse.from(diagnosticService.listDocuments(status, page, size, authHeader)));
     }
 
+    @GetMapping("/usage")
+    public com.medirag.diagnostic_service.service.WorkspaceQuota.Usage usage(@RequestHeader("Authorization") String auth) {
+        return diagnosticService.usage(auth);
+    }
+
+    @GetMapping("/{scanId}/values")
+    public List<com.medirag.diagnostic_service.service.PrivateDocumentIndex.ValueEvidence> values(@PathVariable Long scanId,
+            @RequestHeader("Authorization") String auth) {
+        return diagnosticService.values(scanId, auth);
+    }
+
     @GetMapping("/{scanId}/status")
     public ResponseEntity<ScanUploadResponse> status(@PathVariable Long scanId,
             @RequestHeader("Authorization") String authHeader) {

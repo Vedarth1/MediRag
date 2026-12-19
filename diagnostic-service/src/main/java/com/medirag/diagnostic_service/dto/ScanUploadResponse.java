@@ -19,4 +19,7 @@ public class ScanUploadResponse {
     private String failureCode;
     private boolean retryable;
     private boolean duplicate;
+    private Integer indexedChunks;
+    private String extractionState;
+    private String pageManifest;
 }

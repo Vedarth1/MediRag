@@ -29,6 +29,7 @@ public class AIAnalysisService {
 
     @Value("${openai.model}")
     private String model;
+    @Value("${openai.allow-external-private:false}") private boolean allowExternal;
 
     @Value("${rag.preliminary-vision-max-tokens:150}")
     private int stage1MaxTokens;
@@ -41,101 +42,11 @@ public class AIAnalysisService {
 
     // ══ IMAGE PIPELINE ════════════════════════════════════════════════════
 
-    /**
-     * Two-stage RAG pipeline for X-ray and medical images.
-     *
-     * Stage 1: Lightweight Vision call → extract radiological terms as text
-     * Stage 2: Full Vision call with image + retrieved medical context
-     */
+    /** Records preservation of the original image for qualified human review. */
     public DiagnosticReport analyseXray(ScanUpload scan) {
-        if (apiKey == null || apiKey.isBlank()) return buildFallbackReport(scan);
-        try {
-            String base64Image = minioService.getBase64Encoded(scan.getFileUrl());
-            String mimeType    = scan.getContentType() != null
-                    ? scan.getContentType() : "image/jpeg";
-            String imageDataUrl = "data:" + mimeType + ";base64," + base64Image;
-
-            // ── Stage 1 — Extract radiological terms ────────────────────
-            log.info("Stage 1: extracting radiological terms from scan {}", scan.getId());
-            String radiologicalTerms = extractRadiologicalTerms(imageDataUrl);
-
-
-            // ── Retrieval — Find relevant knowledge chunks ───────────────
-            List<RetrievedChunkDto> sources = retrievalService.retrieveForImageStructured(radiologicalTerms);
-            if (sources.isEmpty()) return buildFallbackReport(scan);
-            String retrievedContext = retrievalService.formatChunksAsContext(sources);
-            log.info("Retrieved context length: {} chars for scan {}",
-                    retrievedContext.length(), scan.getId());
-
-            // ── Stage 2 — Full analysis with retrieved context ───────────
-            log.info("Stage 2: full analysis for scan {}", scan.getId());
-            String analysisJson = performImageAnalysis(imageDataUrl, retrievedContext);
-            return parseAnalysisResponse(analysisJson, scan, sources);
-
-        } catch (Exception e) {
-            log.error("Image analysis failed for scan");
-            throw new IllegalStateException("Diagnostic provider unavailable");
-        }
-    }
-
-    /**
-     * Stage 1 — minimal Vision call to extract radiological terms.
-     * Uses low max_tokens to keep this call fast and cheap.
-     */
-    private String extractRadiologicalTerms(String imageDataUrl) {
-        try {
-            Map<String, Object> requestBody = Map.of(
-                "model", model,
-                "messages", List.of(
-                    Map.of("role", "system", "content",
-                        promptBuilder.buildStage1SystemPrompt()),
-                    Map.of("role", "user", "content", List.of(
-                        Map.of("type", "text",
-                               "text", promptBuilder.buildStage1UserPrompt()),
-                        Map.of("type", "image_url",
-                               "image_url", Map.of("url", imageDataUrl, "detail", "low"))
-                    ))
-                ),
-                "max_tokens", stage1MaxTokens
-            );
-
-            ResponseEntity<Map> response = restTemplate.postForEntity(
-                    apiUrl, new HttpEntity<>(requestBody, buildHeaders()), Map.class);
-
-            String terms = extractContent(response);
-            return terms != null ? terms.trim() : "";
-
-        } catch (Exception e) {
-            // Stage 1 failing is not fatal — retrieval will return empty context
-            // and Stage 2 will still produce a report from model knowledge alone
-            log.warn("Stage 1 term extraction failed");
-            throw new IllegalStateException("Diagnostic provider unavailable");
-        }
-    }
-
-    /**
-     * Stage 2 — full structured analysis with retrieved context injected.
-     */
-    private String performImageAnalysis(String imageDataUrl, String retrievedContext) {
-        Map<String, Object> requestBody = Map.of(
-            "model", model,
-            "messages", List.of(
-                Map.of("role", "system", "content",
-                    promptBuilder.buildStage2SystemPrompt()),
-                Map.of("role", "user", "content", List.of(
-                    Map.of("type", "text",
-                           "text", promptBuilder.buildStage2UserPrompt(retrievedContext)),
-                    Map.of("type", "image_url",
-                           "image_url", Map.of("url", imageDataUrl, "detail", "high"))
-                ))
-            ),
-            "max_tokens", 1500
-        );
-
-        ResponseEntity<Map> response = restTemplate.postForEntity(
-                apiUrl, new HttpEntity<>(requestBody, buildHeaders()), Map.class);
-
-        return extractContent(response);
+        return DiagnosticReport.builder().scan(scan)
+                .summary("Original image preserved for information and qualified clinical review.")
+                .findings(new ArrayList<>()).build();
     }
 
     // ══ REPORT PIPELINE ═══════════════════════════════════════════════════
@@ -149,7 +60,7 @@ public class AIAnalysisService {
     public DiagnosticReport analyseReport(ScanUpload scan,
                                            List<String> reportChunks,
                                            String fullReportText) {
-        if (apiKey == null || apiKey.isBlank()) return buildFallbackReport(scan);
+        if (apiKey == null || apiKey.isBlank() || !PrivateProviderPolicy.permitted(apiUrl, allowExternal)) return buildFallbackReport(scan);
         try {
             log.info("Report pipeline: retrieving context for {} chunks, scan {}",
                     reportChunks.size(), scan.getId());

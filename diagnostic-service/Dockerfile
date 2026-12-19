@@ -6,6 +6,7 @@ COPY src ./src
 RUN mvn package -Dmaven.test.skip=true -q
 
 FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-eng
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
 USER 10001:10001

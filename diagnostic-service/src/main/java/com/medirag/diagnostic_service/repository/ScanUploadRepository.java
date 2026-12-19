@@ -22,6 +22,9 @@ public interface ScanUploadRepository extends JpaRepository<ScanUpload, Long> {
     long countByPatientIdAndStatusIn(Long patientId, List<ScanUpload.ScanStatus> statuses);
     List<ScanUpload> findByPatientIdAndIdIn(Long patientId, List<Long> ids);
 
+    @Query("select coalesce(sum(s.fileSizeBytes),0) from ScanUpload s where s.patientId=:owner")
+    Long totalStorage(@Param("owner") Long owner);
+
     List<ScanUpload> findByStatusOrderByUploadedAtAsc(ScanUpload.ScanStatus status, Pageable page);
 
     @Modifying

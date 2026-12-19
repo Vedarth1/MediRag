@@ -80,6 +80,26 @@ public class DocumentChunkingService {
         return indexed;
     }
 
+    /** Keep report rows and heading boundaries intact wherever they fit. */
+    public List<String> chunkPreservingRows(String text) {
+        List<String> result = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (String raw : text.split("\\R")) {
+            String row = raw.strip();
+            if (row.isEmpty()) continue;
+            if (current.length() + row.length() + 1 > chunkSize && !current.isEmpty()) {
+                result.add(current.toString()); current.setLength(0);
+            }
+            if (row.length() > chunkSize) {
+                result.addAll(chunk(row)); continue;
+            }
+            if (!current.isEmpty()) current.append("\n");
+            current.append(row);
+        }
+        if (!current.isEmpty()) result.add(current.toString());
+        return result;
+    }
+
     // ── Internal splitting logic ─────────────────────────────────────────
 
     private String normalise(String text) {

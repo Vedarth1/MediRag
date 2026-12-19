@@ -32,10 +32,18 @@ public class DiagnosticService {
     private final JwtUtil jwtUtil;
     private final PdfReportService pdfReportService;
     private final WorkspaceAdmission admission;
+    @org.springframework.beans.factory.annotation.Autowired
+    private PrivateDocumentIndex privateIndex;
+    @org.springframework.beans.factory.annotation.Autowired
+    private WorkspaceQuota quota;
     private final DocumentConversationRepository conversations;
 
+    @org.springframework.beans.factory.annotation.Value("${workspace.max-storage-bytes:209715200}")
+    private long maxStorageBytes = 209715200L;
+
     static final int MAX_ATTEMPTS = 3;
-    private static final int MAX_PENDING = 10;
+    @org.springframework.beans.factory.annotation.Value("${workspace.max-pending:10}")
+    private int maxPending = 10;
 
     private static final List<String> ALLOWED_TYPES = List.of(
         "image/jpeg", "image/png", "image/webp",
@@ -63,6 +71,10 @@ public class DiagnosticService {
         }
 
         validateFileSignature(file, contentType);
+        if(contentType.startsWith("image/")) {
+            try (var input = file.getInputStream()) { LocalOcrService.decode(input); }
+            catch (java.io.IOException e) { throw new IllegalArgumentException("Invalid or oversized image"); }
+        }
         if (file.getOriginalFilename() == null || file.getOriginalFilename().length() > 255
                 || file.getOriginalFilename().contains("/") || file.getOriginalFilename().contains("\\")) {
             throw new IllegalArgumentException("Invalid filename");
@@ -85,6 +97,10 @@ public class DiagnosticService {
             return response;
         }
         enforceQueueLimit(patientId);
+        Long used = scanRepository.totalStorage(patientId);
+        if ((used == null ? 0 : used) > maxStorageBytes - file.getSize())
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Storage quota exceeded");
+        if (quota != null) quota.upload(patientId, !isReport, contentType.equals("application/pdf") || !isReport);
         String objectName = minioService.uploadScan(file, patientId);
 
         ScanUpload scan = ScanUpload.builder()
@@ -138,6 +154,21 @@ public class DiagnosticService {
     }
 
     @Transactional(readOnly = true)
+    public List<PrivateDocumentIndex.ValueEvidence> values(Long scanId, String authHeader) {
+        ScanUpload scan = scanRepository.findByIdAndPatientId(scanId, extractUserId(authHeader))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (scan.getStatus() != ScanUpload.ScanStatus.COMPLETED) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        return privateIndex.values(scan);
+    }
+
+    @Transactional(readOnly = true)
+    public WorkspaceQuota.Usage usage(String authHeader) {
+        long owner = extractUserId(authHeader);
+        Long used = scanRepository.totalStorage(owner);
+        return quota.usage(owner, used == null ? 0 : used, maxStorageBytes);
+    }
+
+    @Transactional(readOnly = true)
     public Page<ScanUploadResponse> listDocuments(String status, int page, int size, String authHeader) {
         if (page < 0 || size < 1 || size > 50 || page > 10000) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         Long owner = extractUserId(authHeader);
@@ -157,6 +188,7 @@ public class DiagnosticService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!retryable(scan) || reportRepository.findByScanId(scanId).isPresent()) throw new ResponseStatusException(HttpStatus.CONFLICT);
         enforceQueueLimit(owner);
+        if (quota != null) quota.retry(owner, scan.getContentType().equals("application/pdf") || "IMAGE".equals(scan.getPipeline()));
         scan.setStatus(ScanUpload.ScanStatus.UPLOADED);
         scan.setAnalysisToken(null);
         scan.setAnalysisStartedAt(null);
@@ -165,7 +197,7 @@ public class DiagnosticService {
     }
 
     private void enforceQueueLimit(Long owner) {
-        if (scanRepository.countByPatientIdAndStatusIn(owner, List.of(ScanUpload.ScanStatus.UPLOADED, ScanUpload.ScanStatus.ANALYSING)) >= MAX_PENDING) {
+        if (scanRepository.countByPatientIdAndStatusIn(owner, List.of(ScanUpload.ScanStatus.UPLOADED, ScanUpload.ScanStatus.ANALYSING)) >= maxPending) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Document queue is full");
         }
     }
@@ -274,6 +306,9 @@ public class DiagnosticService {
                 .analysisStartedAt(s.getAnalysisStartedAt())
                 .analysisAttempts(s.attempts())
                 .failureCode(s.getFailureCode())
+                .indexedChunks(s.getIndexedChunks())
+                .extractionState(s.getExtractionState())
+                .pageManifest(s.getPageManifest())
                 .retryable(retryable(s))
                 .build();
     }

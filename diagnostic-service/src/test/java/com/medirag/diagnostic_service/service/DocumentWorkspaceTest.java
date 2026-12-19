@@ -141,13 +141,15 @@ class DocumentWorkspaceTest {
     @Test void staleWorkerCannotPersistItsOlderAnalysis() {
         ScanUploadRepository scans = mock(ScanUploadRepository.class);
         DiagnosticReportRepository reports = mock(DiagnosticReportRepository.class);
-        AIAnalysisService ai = mock(AIAnalysisService.class);
+        PrivateDocumentIndex index = mock(PrivateDocumentIndex.class);
         ScanUpload original = ScanUpload.builder().id(8L).pipeline("IMAGE").build();
         ScanUpload newer = ScanUpload.builder().id(8L).status(ANALYSING).analysisToken("newer").build();
         when(scans.lockById(8L)).thenReturn(Optional.of(newer));
-        when(ai.analyseXray(original)).thenReturn(new DiagnosticReport());
-        var worker = new DiagnosticAnalysisWorker(scans,reports,mock(MinioService.class),ai,
-                mock(ReportTextExtractionService.class),mock(DocumentChunkingService.class),mock(PdfReportService.class),transactions());
+        MinioService storage = mock(MinioService.class);
+        when(storage.getFileStream(any())).thenReturn(new ByteArrayInputStream(new byte[1]));
+        var extraction = mock(ReportTextExtractionService.class);
+        when(extraction.extractImage(any())).thenReturn(List.of());
+        var worker = new DiagnosticAnalysisWorker(scans,reports,storage,extraction,mock(PdfReportService.class),transactions(),index,mock(WorkspaceAdmission.class));
         worker.process(original,"older");
         verifyNoInteractions(reports);
         assertEquals("newer", newer.getAnalysisToken());
@@ -155,11 +157,12 @@ class DocumentWorkspaceTest {
 
     @Test void providerFailureMarksOnlyTheClaimedAttemptFailed() {
         ScanUploadRepository scans = mock(ScanUploadRepository.class);
-        AIAnalysisService ai = mock(AIAnalysisService.class);
+        PrivateDocumentIndex index = mock(PrivateDocumentIndex.class);
         ScanUpload scan = ScanUpload.builder().id(8L).pipeline("IMAGE").build();
-        when(ai.analyseXray(scan)).thenThrow(new IllegalStateException("fixture outage"));
-        var worker = new DiagnosticAnalysisWorker(scans,mock(DiagnosticReportRepository.class),mock(MinioService.class),ai,
-                mock(ReportTextExtractionService.class),mock(DocumentChunkingService.class),mock(PdfReportService.class),transactions());
+        MinioService storage = mock(MinioService.class);
+        when(storage.getFileStream(any())).thenThrow(new IllegalStateException("fixture outage"));
+        var worker = new DiagnosticAnalysisWorker(scans,mock(DiagnosticReportRepository.class),storage,
+                mock(ReportTextExtractionService.class),mock(PdfReportService.class),transactions(),index,mock(WorkspaceAdmission.class));
         worker.process(scan,"claim");
         verify(scans).failClaim(8L, ANALYSING, FAILED, "claim", "PROCESSING_FAILED");
     }

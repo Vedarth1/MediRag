@@ -18,15 +18,14 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Extracts raw text from uploaded medical report files.
+ * Extracts native text and local OCR evidence from uploaded medical reports and images.
  *
  * Supports:
  *   - PDF  (application/pdf)          — Apache PDFBox
  *   - DOCX (application/vnd.openxmlformats...) — Apache POI
  *   - TXT  (text/plain)               — direct stream read
  *
- * Used exclusively by the REPORT PIPELINE in DiagnosticService.
- * The IMAGE PIPELINE never touches this class.
+ * Scanned PDF pages and standalone medical photographs use the same bounded local OCR engine.
  */
 @Service
 @RequiredArgsConstructor
@@ -34,6 +33,9 @@ import java.util.stream.Collectors;
 public class ReportTextExtractionService {
 
     private final DocumentChunkingService chunkingService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private LocalOcrService ocr;
+    private static final int MAX_OCR_PAGES = 10;
 
     public static final Set<String> SUPPORTED_REPORT_TYPES = Set.of(
             "application/pdf",
@@ -75,7 +77,23 @@ public class ReportTextExtractionService {
         return extractPages(stream, contentType).stream().map(ReportPage::text).collect(Collectors.joining("\n"));
     }
 
-    public record ReportPage(Integer pageNumber, String text) {}
+    public record ReportPage(Integer pageNumber, String text, String method, Double ocrConfidence) {
+        public ReportPage(Integer pageNumber, String text) { this(pageNumber, text, "NATIVE_TEXT", null); }
+    }
+
+    public List<ReportPage> extractImage(InputStream stream) {
+        try {
+            var image = LocalOcrService.decode(stream);
+            return List.of(ocrPage(null, ocr.recognize(image)));
+        } catch (IOException ex) {
+            throw new ReportExtractionException("Invalid image");
+        }
+    }
+
+    private ReportPage ocrPage(Integer page, LocalOcrService.Result result) {
+        return new ReportPage(page, result.readable() ? clean(result.text()) : "",
+                result.readable() ? "OCR" : "UNREADABLE", result.confidence());
+    }
 
     /** Page numbers are only available for PDFs; DOCX/TXT have no fixed pagination. */
     public List<ReportPage> extractPages(InputStream stream, String contentType) {
@@ -89,8 +107,8 @@ public class ReportTextExtractionService {
             };
             int length = pages.stream().mapToInt(page -> page.text().length()).sum();
             if (length > MAX_EXTRACTABLE_LENGTH) throw new ReportExtractionException("Report exceeds supported text length");
-            if (length < MIN_EXTRACTABLE_LENGTH) throw new ReportExtractionException("Report contains insufficient extractable text");
-            return pages.stream().filter(page -> !page.text().isBlank()).toList();
+            if (!contentType.equals("application/pdf") && length < MIN_EXTRACTABLE_LENGTH) throw new ReportExtractionException("Report contains insufficient extractable text");
+            return pages;
         } catch (ReportExtractionException ex) {
             throw ex;
         } catch (IOException ex) {
@@ -132,13 +150,29 @@ public class ReportTextExtractionService {
             stripper.setSortByPosition(true);
             List<ReportPage> pages = new ArrayList<>();
             int length = 0;
+            int ocrPages = 0;
+            var renderer = new org.apache.pdfbox.rendering.PDFRenderer(doc);
             for (int page = 1; page <= doc.getNumberOfPages(); page++) {
                 stripper.setStartPage(page);
                 stripper.setEndPage(page);
                 String text = stripper.getText(doc);
                 length += text.length();
                 if (length > MAX_EXTRACTABLE_LENGTH) throw new ReportExtractionException("Report exceeds supported text length");
-                pages.add(new ReportPage(page, clean(text)));
+                if (text.codePoints().filter(Character::isLetterOrDigit).count() >= 20) {
+                    pages.add(new ReportPage(page, clean(text)));
+                } else if (ocr != null && ocrPages++ < MAX_OCR_PAGES) {
+                    var box = doc.getPage(page - 1).getCropBox();
+                    float side = Math.max(box.getWidth(), box.getHeight());
+                    if (!Float.isFinite(side) || side <= 0 || box.getWidth() <= 0 || box.getHeight() <= 0) {
+                        pages.add(new ReportPage(page, "", "UNREADABLE", null));
+                        continue;
+                    }
+                    float scale = Math.min(3f, 2400f / side);
+                    var image = renderer.renderImage(page - 1, scale, org.apache.pdfbox.rendering.ImageType.GRAY);
+                    pages.add(ocrPage(page, ocr.recognize(image)));
+                } else {
+                    pages.add(new ReportPage(page, "", "UNREADABLE", null));
+                }
             }
             return pages;
         }

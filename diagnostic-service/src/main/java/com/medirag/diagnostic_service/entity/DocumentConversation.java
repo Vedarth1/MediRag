@@ -36,4 +36,5 @@ public class DocumentConversation {
     @Column(length = 36)
     private String activeToken;
     private LocalDateTime activeSince;
+    private boolean cancelRequested;
 }

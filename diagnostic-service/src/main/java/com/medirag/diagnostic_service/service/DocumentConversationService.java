@@ -32,6 +32,10 @@ public class DocumentConversationService {
     private final WorkspaceAdmission admission;
     private final TransactionTemplate transaction;
     private final ObjectMapper mapper;
+    @org.springframework.beans.factory.annotation.Autowired
+    private WorkspaceQuota quota;
+    @org.springframework.beans.factory.annotation.Value("${workspace.max-active-inferences:2}")
+    private int maxActiveInferences = 2;
 
     @Transactional
     public Conversation create(Create request, String authHeader) {
@@ -87,6 +91,15 @@ public class DocumentConversationService {
         conversations.delete(lockOwned(id, owner));
     }
 
+    @Transactional
+    public void cancel(Long id, String authHeader) {
+        Long owner = owner(authHeader);
+        admission.lock(owner);
+        DocumentConversation conversation = lockOwned(id, owner);
+        if (conversation.getActiveToken() == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "No active request");
+        conversation.setCancelRequested(true);
+    }
+
     // External model and extraction calls occur outside a database transaction. Claim and finish are fenced.
     public Turn ask(Long id, Ask request, String authHeader) {
         Long owner = owner(authHeader);
@@ -98,22 +111,36 @@ public class DocumentConversationService {
                     && conversation.getActiveSince().isAfter(LocalDateTime.now().minusMinutes(5))) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Conversation already processing a question");
             }
+            if (conversations.countByOwnerIdAndActiveSinceAfter(owner, LocalDateTime.now().minusMinutes(5)) >= maxActiveInferences)
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Inference concurrency limit");
             if (turns.countByConversationId(id) >= MAX_TURNS) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
             List<ScanUpload> documents = readyDocuments(owner, conversation.getScanIds());
+            if (quota != null) {
+                boolean images = documents.stream().anyMatch(doc -> "IMAGE".equals(doc.getPipeline()));
+                // AUTO may invoke vision when retrieval has no text; reserve the upper bound.
+                quota.query(owner, request.mode() == Mode.VISUAL || (request.mode() != Mode.TEXT && images));
+            }
             List<DocumentAnswerService.History> recent = new ArrayList<>(turns.findTop5ByConversationIdOrderByIdDesc(id).stream()
                     .map(t -> new DocumentAnswerService.History(t.getQuestion(), t.getAnswer())).toList());
             Collections.reverse(recent);
+            conversation.setCancelRequested(false);
             conversation.setActiveToken(token);
             conversation.setActiveSince(LocalDateTime.now());
             return new Work(documents, recent);
         }));
         boolean committed = false;
         try {
-            DocumentAnswerService.Result result = answers.answer(work.documents(), work.recent(), request.question().strip());
+            DocumentAnswerService.Result result = answers.answer(work.documents(), work.recent(), request.question().strip(), request.mode());
+            if (quota != null && result.providerTokens() != null) {
+                transaction.executeWithoutResult(status -> {
+                    admission.lock(owner);
+                    quota.recordProviderUsage(owner, result.providerTokens());
+                });
+            }
             Turn saved = Objects.requireNonNull(transaction.execute(status -> {
                 admission.lock(owner);
                 DocumentConversation conversation = lockOwned(id, owner);
-                if (!token.equals(conversation.getActiveToken())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+                if (!token.equals(conversation.getActiveToken()) || conversation.isCancelRequested()) throw new ResponseStatusException(HttpStatus.CONFLICT);
                 readyDocuments(owner, conversation.getScanIds());
                 DocumentTurn turn = new DocumentTurn();
                 turn.setConversation(conversation);
@@ -125,6 +152,7 @@ public class DocumentConversationService {
                 conversation.setUpdatedAt(turn.getCreatedAt());
                 conversation.setActiveToken(null);
                 conversation.setActiveSince(null);
+                conversation.setCancelRequested(false);
                 return response(turns.save(turn));
             }));
             committed = true;
@@ -138,6 +166,7 @@ public class DocumentConversationService {
                         conversations.lockOwned(id, owner).filter(c -> token.equals(c.getActiveToken())).ifPresent(c -> {
                             c.setActiveToken(null);
                             c.setActiveSince(null);
+                            c.setCancelRequested(false);
                         });
                     });
                 } catch (RuntimeException ignored) {
@@ -152,8 +181,7 @@ public class DocumentConversationService {
     private List<ScanUpload> readyDocuments(Long owner, List<Long> ids) {
         List<ScanUpload> documents = scans.findByPatientIdAndIdIn(owner, ids);
         if (documents.size() != ids.size()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        if (documents.stream().anyMatch(s -> s.getStatus() != ScanUpload.ScanStatus.COMPLETED
-                || !"REPORT".equals(s.getPipeline()))) throw new ResponseStatusException(HttpStatus.CONFLICT, "Select completed text reports");
+        if (documents.stream().anyMatch(s -> s.getStatus() != ScanUpload.ScanStatus.COMPLETED)) throw new ResponseStatusException(HttpStatus.CONFLICT, "Select completed documents or images");
         Map<Long, ScanUpload> byId = new HashMap<>();
         documents.forEach(s -> byId.put(s.getId(), s));
         return ids.stream().map(byId::get).toList();

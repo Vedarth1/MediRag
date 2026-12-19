@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'">
+<title>MediRAG · Document workspace</title><link rel="stylesheet" href="./style.css">
+<script src="./workspace.js" defer></script>
+</head>
+<body>
+<header><div><strong>MediRAG</strong><span>Document workspace</span></div><button id="logout" hidden>Sign out</button></header>
+<main>
+<section id="login" class="card login"><h1>Your medical information, in one place.</h1><p>Sign in to your private document workspace.</p>
+<form id="login-form"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form></section>
+<div id="workspace" hidden>
+<p class="safety">For medical information and document understanding. AI observations require clinician review. Seek urgent professional care for severe or worsening symptoms.</p>
+<div id="quota" class="quota" aria-live="polite"></div>
+<div class="grid">
+<section class="card"><h2>Documents &amp; images</h2><p>Upload PDF, DOCX, TXT, JPEG, PNG or WebP. Select up to three completed files.</p>
+<label class="drop" id="drop">Drop files or choose from your device<input id="files" type="file" multiple accept=".pdf,.docx,.txt,.jpg,.jpeg,.png,.webp"></label>
+<p id="upload-status" role="status"></p><div id="docs"></div><button id="new-chat">Start conversation</button>
+<div class="divider"></div><h2>Conversation history</h2><div id="chats"></div></section>
+<section class="card conversation"><h2 id="chat-title">Review your documents</h2><div id="sources" class="muted"></div><div id="turns" aria-live="polite"><p>Select documents to begin.</p></div>
+<form id="question-form"><label>Question<textarea id="question" rows="3" maxlength="1000" required placeholder="Compare the printed values in my selected reports."></textarea></label>
+<div class="actions"><label>Query mode<select id="mode"><option value="AUTO">Automatic</option><option value="TEXT">Text and OCR</option><option value="VISUAL">Original images</option></select></label><button id="ask" disabled>Ask</button><button type="button" id="cancel" disabled class="secondary">Cancel</button></div></form>
+</section></div></div><p id="status" role="status" aria-live="polite"></p>
+</main></body></html>

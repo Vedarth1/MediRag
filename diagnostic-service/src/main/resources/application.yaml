@@ -24,6 +24,7 @@ spring:
       minimum-idle: 5
 
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: ${HIBERNATE_DDL_AUTO:update}
     properties:
@@ -62,7 +63,9 @@ minio:
 openai:
   api-key: ${OPENAI_API_KEY:}
   api-url: ${LLM_API_URL:https://api.groq.com/openai/v1/chat/completions}
-  model: meta-llama/llama-4-scout-17b-16e-instruct
+  model: ${MEDIRAG_TEXT_MODEL:}
+  vision-model: ${MEDIRAG_VISION_MODEL:}
+  allow-external-private: ${MEDIRAG_ALLOW_EXTERNAL_PRIVATE_AI:false}
 
 springdoc:
   api-docs:

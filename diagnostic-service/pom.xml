@@ -123,7 +123,12 @@
 			<artifactId>itextpdf</artifactId>
 			<version>5.5.13.7</version>
 		</dependency>
-		<!-- PDF text extraction -->
+		<dependency>
+            <groupId>com.twelvemonkeys.imageio</groupId>
+            <artifactId>imageio-webp</artifactId>
+            <version>3.15.3</version>
+        </dependency>
+        <!-- PDF text extraction -->
 		<dependency>
 			<groupId>org.apache.pdfbox</groupId>
 			<artifactId>pdfbox</artifactId>

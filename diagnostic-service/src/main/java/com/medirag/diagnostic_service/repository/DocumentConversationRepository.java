@@ -14,6 +14,7 @@ import java.util.Optional;
 public interface DocumentConversationRepository extends JpaRepository<DocumentConversation, Long> {
     Optional<DocumentConversation> findByIdAndOwnerId(Long id, Long ownerId);
     long countByOwnerId(Long ownerId);
+    long countByOwnerIdAndActiveSinceAfter(Long ownerId, java.time.LocalDateTime since);
     Page<DocumentConversation> findByOwnerId(Long ownerId, Pageable pageable);
     Page<DocumentConversation> findByOwnerIdAndTitleContainingIgnoreCase(Long ownerId, String title, Pageable pageable);
 
