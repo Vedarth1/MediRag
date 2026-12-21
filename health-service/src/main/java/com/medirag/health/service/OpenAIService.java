@@ -26,13 +26,18 @@ public class OpenAIService {
     @Value("${openai.model}")
     private String model;
 
+    @Value("${openai.allow-external-private:false}")
+    private boolean allowExternal;
+
     // RestTemplate is Spring's HTTP client for calling external APIs
     private final RestTemplate restTemplate = new org.springframework.boot.web.client.RestTemplateBuilder()
             .setConnectTimeout(java.time.Duration.ofSeconds(5))
             .setReadTimeout(java.time.Duration.ofSeconds(30)).build();
 
     public AiMealResult generateMealPlan(HealthProfile profile) {
-        if (apiKey == null || apiKey.isBlank()) throw new IllegalStateException("Meal generation is not configured");
+        if (apiKey == null || apiKey.isBlank() || model == null || model.isBlank()
+                || !PrivateProviderPolicy.permitted(apiUrl,allowExternal))
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"Meal generation unavailable");
         String prompt = buildPrompt(profile);
 
         // Build the request body OpenAI expects
@@ -55,15 +60,12 @@ public class OpenAIService {
         HttpEntity<Map<String, Object>> entity = new HttpEntity<>(requestBody, headers);
 
         try {
-            ResponseEntity<Map> response = restTemplate.postForEntity(apiUrl, entity, Map.class);
-
-            // Navigate the OpenAI response structure
-            List<Map<String, Object>> choices =
-                (List<Map<String, Object>>) response.getBody().get("choices");
-            Map<String, Object> message =
-                (Map<String, Object>) choices.get(0).get("message");
-            String content = (String) message.get("content");
-
+            var response = restTemplate.postForObject(apiUrl,entity,com.fasterxml.jackson.databind.JsonNode.class);
+            if (response == null) throw new IllegalStateException("Empty provider response");
+            var value = response.path("choices").path(0).path("message").path("content");
+            if (!value.isTextual() || value.asText().isBlank() || value.asText().length() > 20000)
+                throw new IllegalStateException("Invalid provider response");
+            String content = value.asText();
 
             return AiMealResult.builder()
                     .mealsJson(content)
@@ -73,7 +75,7 @@ public class OpenAIService {
         } catch (Exception e) {
             log.error("Meal generation provider failed");
 
-            throw new IllegalStateException("Meal generation unavailable");
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"Meal generation unavailable");
         }
     }
 

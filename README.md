@@ -32,3 +32,7 @@ Existing project reports and architecture image remain under `Resources/`. The d
 ## Multimodal document workspace
 
 Open the gateway at `/workspace/index.html` after deploying and signing in. The workspace supports private documents, scanned-page OCR, report photographs, source-linked queries and explicitly requested visual observations. See [multimodal architecture and deployment](docs/MULTIMODAL_RAG.md) and [evaluation results](docs/MULTIMODAL_EVALUATION.md).
+
+### Backend reliability and performance
+
+See [backend engineering review](docs/BACKEND_ENGINEERING_REVIEW.md) for measured PostgreSQL query plans, concurrency and idempotency behavior, caching policy, migration 004, and verification results.

@@ -5,7 +5,9 @@ import lombok.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "time_slots", schema = "appointment")
+@Table(name = "time_slots", schema = "appointment", indexes =
+        @Index(name = "idx_slots_doctor_time", columnList = "doctor_id,is_booked,slot_time,id"),
+        uniqueConstraints = @UniqueConstraint(name = "uq_slots_doctor_time", columnNames = {"doctor_id","slot_time"}))
 @Getter
 @Setter
 @Builder

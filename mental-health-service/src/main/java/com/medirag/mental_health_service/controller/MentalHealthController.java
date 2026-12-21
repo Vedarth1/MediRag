@@ -40,24 +40,27 @@ public class MentalHealthController {
     // GET /api/mental-health/chat/sessions
     @GetMapping("/chat/sessions")
     public ResponseEntity<List<ChatSessionResponse>> getMySessions(
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size,
             @RequestHeader("Authorization") String authHeader) {
-        return ResponseEntity.ok(mentalHealthService.getMySessions(authHeader));
+        return ResponseEntity.ok(mentalHealthService.getMySessions(authHeader,page,size));
     }
 
     // GET /api/mental-health/chat/{sessionId}/messages
     @GetMapping("/chat/{sessionId}/messages")
     public ResponseEntity<List<ChatMessageResponse>> getMessages(
             @PathVariable Long sessionId,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size,
             @RequestHeader("Authorization") String authHeader) {
         return ResponseEntity.ok(
-                mentalHealthService.getSessionMessages(sessionId, authHeader));
+                mentalHealthService.getSessionMessages(sessionId,authHeader,page,size));
     }
 
     // GET /api/mental-health/resources?category=anxiety
     @GetMapping("/resources")
     public ResponseEntity<List<ResourceResponse>> getResources(
-            @RequestParam(required = false) String category) {
-        return ResponseEntity.ok(mentalHealthService.getResources(category));
+            @RequestParam(required = false) String category,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
+        return ResponseEntity.ok(mentalHealthService.getResources(category,page,size));
     }
 
     @DeleteMapping("/chat/{sessionId}")

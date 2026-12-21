@@ -2,6 +2,7 @@
 const el = id => document.getElementById(id);
 const base = "/api/diagnostics";
 let token = "", epoch = 0, conversation = null, activeRequest = null, selected = new Set(), documents = [];
+let retryRequest = null, lastRefresh = 0, pollActive = false;
 const status = text => { el("status").textContent = text; };
 function node(tag, text, className) {
     const item = document.createElement(tag);
@@ -14,8 +15,8 @@ function button(text, action) {
     b.addEventListener("click", () => Promise.resolve().then(action).catch(error => status(error.message)));
     return b;
 }
-async function api(path, method = "GET", data) {
-    const headers = token ? {Authorization: "Bearer " + token} : {};
+async function api(path, method = "GET", data, additionalHeaders = {}) {
+    const headers = token ? {...additionalHeaders, Authorization: "Bearer " + token} : {...additionalHeaders};
     const body = data instanceof FormData ? data : data === undefined ? undefined : JSON.stringify(data);
     if (data !== undefined && !(data instanceof FormData)) headers["Content-Type"] = "application/json";
     const response = await fetch(path, {method, headers, body, cache:"no-store"});
@@ -27,7 +28,7 @@ async function api(path, method = "GET", data) {
     return payload ? JSON.parse(payload) : null;
 }
 function clearSession() {
-    epoch++; token = ""; conversation = null; activeRequest = null; selected.clear(); documents = [];
+    epoch++; token = ""; conversation = null; activeRequest = null; retryRequest = null; selected.clear(); documents = [];
     for (const id of ["docs","chats","turns","quota","sources","upload-status"]) el(id).textContent="";
     el("question").value=""; el("login-form").reset(); el("workspace").hidden=true; el("login").hidden=false;
     el("logout").hidden=true; el("ask").disabled=true; el("cancel").disabled=true;
@@ -70,6 +71,7 @@ async function refresh() {
     const generation=epoch;
     const [files,chats,usage]=await Promise.all([api(base+"/documents?size=50"),api(base+"/conversations?size=50"),api(base+"/usage")]);
     if(generation!==epoch)return;
+    lastRefresh = Date.now();
     documents=files.items;
     const docList=el("docs"); docList.replaceChildren();
     for(const doc of documents) {
@@ -108,11 +110,11 @@ el("files").addEventListener("change",event=>{upload([...event.target.files]).ca
 el("drop").addEventListener("dragover",event=>{event.preventDefault();el("drop").classList.add("drag");});
 el("drop").addEventListener("dragleave",()=>el("drop").classList.remove("drag"));
 el("drop").addEventListener("drop",event=>{event.preventDefault();el("drop").classList.remove("drag");upload([...event.dataTransfer.files]).catch(e=>status(e.message));});
-function resetChat(){conversation=null;el("chat-title").textContent="Review your documents";el("sources").textContent="";el("turns").replaceChildren();el("ask").disabled=true;}
+function resetChat(){conversation=null;retryRequest=null;el("chat-title").textContent="Review your documents";el("sources").textContent="";el("turns").replaceChildren();el("ask").disabled=true;}
 async function openChat(chat){
     if(activeRequest)throw new Error("Wait for the current request to complete or cancel it.");
     const generation=epoch;const turns=await api(base+"/conversations/"+chat.id+"/turns?size=50");
-    if(generation!==epoch)return;conversation=chat;el("chat-title").textContent=chat.title;
+    if(generation!==epoch)return;if(conversation?.id!==chat.id)retryRequest=null;conversation=chat;el("chat-title").textContent=chat.title;
     el("sources").textContent=chat.scanIds.map(id=>documents.find(d=>d.id===id)?.fileName??"Document "+id).join(" · ");
     el("turns").replaceChildren();turns.items.forEach(renderTurn);el("ask").disabled=false;
 }
@@ -120,7 +122,8 @@ el("new-chat").addEventListener("click",async()=>{try{if(activeRequest)throw new
     const chat=await api(base+"/conversations","POST",{title:"Document review "+new Date().toLocaleDateString(),scanIds:[...selected]});
     await openChat(chat);await refresh();}catch(error){status(error.message);}});
 function renderTurn(turn){
-    const row=node("article",undefined,"turn");row.append(node("strong",turn.question),node("p",turn.answer),node("small",turn.outcome,"muted"));
+    if ([...el("turns").children].some(row=>row.dataset.turnId===String(turn.id))) return;
+    const row=node("article",undefined,"turn");row.dataset.turnId=String(turn.id);row.append(node("strong",turn.question),node("p",turn.answer),node("small",turn.outcome,"muted"));
     for(const cite of turn.citations){const ref=node("div",undefined,"citation");
         ref.append(node("strong",[cite.kind??"NATIVE_TEXT",cite.fileName,cite.pageNumber?"Page "+cite.pageNumber:"",cite.model].filter(Boolean).join(" · ")),
             node("p",cite.excerpt));if(cite.ocrConfidence!=null)ref.append(node("small","OCR engine confidence: "+Math.round(cite.ocrConfidence)+"%"));
@@ -128,12 +131,26 @@ function renderTurn(turn){
     el("turns").append(row);el("turns").scrollTop=el("turns").scrollHeight;
 }
 el("question-form").addEventListener("submit",async event=>{event.preventDefault();if(!conversation||activeRequest)return;
-    const request={id:conversation.id,generation:epoch,cancelled:false};activeRequest=request;el("ask").disabled=true;el("cancel").disabled=false;status("Retrieving evidence…");
-    try{const turn=await api(base+"/conversations/"+request.id+"/turns","POST",{question:el("question").value,mode:el("mode").value});
-        if(epoch===request.generation&&!request.cancelled){renderTurn(turn);el("question").value="";status("");}}
+    const question=el("question").value, mode=el("mode").value;
+    if (!retryRequest || retryRequest.id!==conversation.id || retryRequest.question!==question || retryRequest.mode!==mode) {
+        const key=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+        retryRequest={id:conversation.id,question,mode,key};
+    }
+    const request={...retryRequest,generation:epoch,cancelled:false};activeRequest=request;el("ask").disabled=true;el("cancel").disabled=false;status("Retrieving evidence…");
+    try{const turn=await api(base+"/conversations/"+request.id+"/turns","POST",{question,mode},{"Idempotency-Key":request.key});
+        if(epoch===request.generation&&!request.cancelled){retryRequest=null;renderTurn(turn);el("question").value="";status("");}}
     catch(error){if(epoch===request.generation&&!request.cancelled)status(error.message);}
     finally{if(activeRequest===request){activeRequest=null;el("ask").disabled=!conversation;el("cancel").disabled=true;refresh().catch(e=>status(e.message));}}});
 el("cancel").addEventListener("click",async()=>{const request=activeRequest;if(!request)return;
-    try{await api(base+"/conversations/"+request.id+"/cancel","POST");request.cancelled=true;status("Cancellation requested. Waiting for the processing slot to release.");el("cancel").disabled=true;}
+    try{await api(base+"/conversations/"+request.id+"/cancel","POST");request.cancelled=true;retryRequest=null;status("Cancellation requested. Waiting for the processing slot to release.");el("cancel").disabled=true;}
     catch(error){status(error.message);}});
-setInterval(()=>{refresh().catch(error=>status(error.message));},5000);
+el("question").addEventListener("input",()=>{if(!activeRequest)retryRequest=null;});
+el("mode").addEventListener("change",()=>{if(!activeRequest)retryRequest=null;});
+setInterval(async ()=>{
+    if (!token || document.hidden || pollActive) return;
+    const pending = documents.some(doc=>["UPLOADED","ANALYSING","DELETE_PENDING"].includes(doc.status));
+    if (!pending && Date.now()-lastRefresh < 30000) return;
+    pollActive=true;
+    try { await refresh(); } catch(error) { status(error.message); }
+    finally { pollActive=false; }
+},5000);

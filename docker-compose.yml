@@ -23,7 +23,8 @@ services:
     image: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
-    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes"]
+      REDIS_MAXMEMORY: ${REDIS_MAXMEMORY:-256mb}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes --maxmemory \"$$REDIS_MAXMEMORY\" --maxmemory-policy noeviction"]
     volumes:
       - redis_data:/data
     healthcheck:
@@ -72,6 +73,8 @@ services:
   auth-service:
     build: ./auth-service
     environment:
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      DB_POOL_MIN_IDLE: ${DB_POOL_MIN_IDLE:-1}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       SPRING_PROFILES_ACTIVE: docker
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
@@ -87,6 +90,8 @@ services:
   appointment-service:
     build: ./appointment-service
     environment:
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      DB_POOL_MIN_IDLE: ${DB_POOL_MIN_IDLE:-1}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       SPRING_PROFILES_ACTIVE: docker
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
@@ -104,11 +109,16 @@ services:
   health-service:
     build: ./health-service
     environment:
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      DB_POOL_MIN_IDLE: ${DB_POOL_MIN_IDLE:-1}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       SPRING_PROFILES_ACTIVE: docker
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      LLM_API_URL: ${LLM_API_URL:-https://api.groq.com/openai/v1/chat/completions}
+      MEDIRAG_TEXT_MODEL: ${MEDIRAG_TEXT_MODEL:-}
+      MEDIRAG_ALLOW_EXTERNAL_PRIVATE_AI: ${MEDIRAG_ALLOW_EXTERNAL_PRIVATE_AI:-false}
     depends_on:
       postgres:
         condition: service_healthy
@@ -120,11 +130,17 @@ services:
   mental-health-service:
     build: ./mental-health-service
     environment:
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      DB_POOL_MIN_IDLE: ${DB_POOL_MIN_IDLE:-1}
+      CHAT_MAX_ACTIVE_INFERENCES: ${CHAT_MAX_ACTIVE_INFERENCES:-2}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       SPRING_PROFILES_ACTIVE: docker
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      LLM_API_URL: ${LLM_API_URL:-https://api.groq.com/openai/v1/chat/completions}
+      MEDIRAG_TEXT_MODEL: ${MEDIRAG_TEXT_MODEL:-}
+      MEDIRAG_ALLOW_EXTERNAL_PRIVATE_AI: ${MEDIRAG_ALLOW_EXTERNAL_PRIVATE_AI:-false}
     depends_on:
       postgres:
         condition: service_healthy
@@ -136,6 +152,8 @@ services:
   diagnostic-service:
     build: ./diagnostic-service
     environment:
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      DB_POOL_MIN_IDLE: ${DB_POOL_MIN_IDLE:-1}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}

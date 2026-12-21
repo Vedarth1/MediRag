@@ -59,7 +59,7 @@ class DocumentWorkspaceTest {
         var file = new MockMultipartFile("file","report.txt","text/plain",TEXT.getBytes());
         when(scans.countByPatientIdAndStatusIn(eq(7L),anyList())).thenReturn(10L);
         var service = new DiagnosticService(scans,mock(DiagnosticReportRepository.class),storage,
-                mock(ReportTextExtractionService.class),jwt,mock(PdfReportService.class),mock(WorkspaceAdmission.class),mock(DocumentConversationRepository.class));
+                mock(ReportTextExtractionService.class),jwt,mock(PdfReportService.class),mock(WorkspaceAdmission.class),mock(DocumentConversationRepository.class),transactions());
         assertEquals(429,assertThrows(ResponseStatusException.class,()->service.uploadScan(file,"XRAY","Bearer token")).getStatusCode().value());
         verifyNoInteractions(storage);
     }
@@ -67,7 +67,7 @@ class DocumentWorkspaceTest {
     @Test void retrievalRanksAndOnlyServerResolvedCitationsAreAccepted() {
         var a = new DocumentAnswerService.Passage(1, 42L, "synthetic.pdf", 2, TEXT);
         var b = new DocumentAnswerService.Passage(2, 43L, "other.txt", null, "Synthetic unrelated evidence.");
-        var selected = DocumentAnswerService.rank(List.of(a,b), List.of(new float[]{1,0},new float[]{0,1}), List.of(new float[]{1,0}), .3);
+        var selected = DocumentAnswerService.rankHybrid(List.of(a,b), List.of(new float[]{1,0},new float[]{0,1}), List.of(new float[]{1,0}), .3,"ALPHA");
         assertEquals(List.of(a), selected);
         var service = new DocumentAnswerService(mock(MinioService.class), mock(ReportTextExtractionService.class),
                 mock(DocumentChunkingService.class), mock(EmbeddingClient.class), mock(RestTemplate.class), new ObjectMapper());
@@ -174,7 +174,7 @@ class DocumentWorkspaceTest {
         JwtUtil jwt = mock(JwtUtil.class);
         when(jwt.extractUserId("token")).thenReturn(7L);
         var service = new DocumentConversationService(conversations,mock(DocumentTurnRepository.class),scans,answers,jwt,
-                mock(WorkspaceAdmission.class),transactions(),new ObjectMapper());
+                mock(WorkspaceAdmission.class),transactions(),new ObjectMapper(),mock(DocumentRequestRepository.class));
         when(scans.findByPatientIdAndIdIn(7L,List.of(1L,2L))).thenReturn(List.of(ScanUpload.builder().id(1L).build()));
         var err = assertThrows(ResponseStatusException.class, () -> service.create(new DocumentConversationDto.Create("test",List.of(1L,2L)), "Bearer token"));
         assertEquals(404,err.getStatusCode().value());
@@ -187,12 +187,45 @@ class DocumentWorkspaceTest {
         var chats = mock(DocumentConversationRepository.class); var answers = mock(DocumentAnswerService.class);
         JwtUtil jwt = mock(JwtUtil.class); when(jwt.extractUserId("token")).thenReturn(7L);
         var service = new DocumentConversationService(chats,mock(DocumentTurnRepository.class),mock(ScanUploadRepository.class),answers,jwt,
-                mock(WorkspaceAdmission.class),transactions(),new ObjectMapper());
+                mock(WorkspaceAdmission.class),transactions(),new ObjectMapper(),mock(DocumentRequestRepository.class));
         assertEquals(404,assertThrows(ResponseStatusException.class,()->service.ask(2L,new DocumentConversationDto.Ask("test"),"Bearer token")).getStatusCode().value());
         var c = new DocumentConversation(); c.setActiveToken("active"); c.setActiveSince(LocalDateTime.now());
         when(chats.lockOwned(2L,7L)).thenReturn(Optional.of(c));
         assertEquals(409,assertThrows(ResponseStatusException.class,()->service.ask(2L,new DocumentConversationDto.Ask("test"),"Bearer token")).getStatusCode().value());
         verifyNoInteractions(answers);
+    }
+
+    @Test void completedIdempotentRequestReturnsOriginalTurnWithoutProviderOrQuota() throws Exception {
+        var chats=mock(DocumentConversationRepository.class);
+        var turns=mock(DocumentTurnRepository.class);
+        var requests=mock(DocumentRequestRepository.class);
+        var provider=mock(DocumentAnswerService.class);
+        var jwt=mock(JwtUtil.class);
+        when(jwt.extractUserId("token")).thenReturn(7L);
+        var conversation=new DocumentConversation();conversation.setId(2L);
+        when(chats.lockOwned(2L,7L)).thenReturn(Optional.of(conversation));
+        String fingerprint=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest("AUTO\nquestion".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var reservation=new DocumentRequest();reservation.setFingerprint(fingerprint);reservation.setTurnId(12L);
+        when(requests.findByConversationIdAndRequestKey(2L,"fixture-key")).thenReturn(Optional.of(reservation));
+        var turn=new DocumentTurn();turn.setId(12L);turn.setQuestion("question");turn.setAnswer("Prior answer");turn.setOutcome("ANSWERED");
+        turn.setCitationsJson("[]");turn.setCreatedAt(LocalDateTime.now());
+        when(turns.findByIdAndConversationId(12L,2L)).thenReturn(Optional.of(turn));
+        var service=new DocumentConversationService(chats,turns,mock(ScanUploadRepository.class),provider,jwt,
+                mock(WorkspaceAdmission.class),transactions(),new ObjectMapper(),requests);
+        assertEquals(12L,service.ask(2L,new DocumentConversationDto.Ask("question"),"Bearer token","fixture-key").id());
+        assertEquals(409,assertThrows(ResponseStatusException.class,()->service.ask(2L,new DocumentConversationDto.Ask("different"),"Bearer token","fixture-key")).getStatusCode().value());
+        reservation.setTurnId(null);
+        assertEquals(409,assertThrows(ResponseStatusException.class,()->service.ask(2L,new DocumentConversationDto.Ask("question"),"Bearer token","fixture-key")).getStatusCode().value());
+        verifyNoInteractions(provider);
+    }
+
+    @Test void deletionBackoffIsBoundedAndIncreases() {
+        long first=DiagnosticAnalysisWorker.deletionDelay(1);
+        long later=DiagnosticAnalysisWorker.deletionDelay(8);
+        assertTrue(first>=2 && first<=4);
+        assertTrue(later>first && later<=375);
+        assertTrue(DiagnosticAnalysisWorker.deletionDelay(30)<=375);
     }
 
     private TransactionTemplate transactions() {

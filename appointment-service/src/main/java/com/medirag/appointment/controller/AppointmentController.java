@@ -30,14 +30,16 @@ public class AppointmentController {
     // GET /api/appointments/doctors?specialization=cardiology
     @GetMapping("/doctors")
     public ResponseEntity<List<DoctorResponse>> getDoctors(
-            @RequestParam(required = false) String specialization) {
-        return ResponseEntity.ok(appointmentService.getDoctors(specialization));
+            @RequestParam(required = false) String specialization,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
+        return ResponseEntity.ok(appointmentService.getDoctors(specialization,page,size));
     }
 
     // GET /api/appointments/slots/{doctorId}
     @GetMapping("/slots/{doctorId}")
-    public ResponseEntity<List<TimeSlotResponse>> getSlots(@PathVariable Long doctorId) {
-        return ResponseEntity.ok(appointmentService.getAvailableSlots(doctorId));
+    public ResponseEntity<List<TimeSlotResponse>> getSlots(@PathVariable Long doctorId,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
+        return ResponseEntity.ok(appointmentService.getAvailableSlots(doctorId,page,size));
     }
 
     // POST /api/appointments/book
@@ -52,8 +54,9 @@ public class AppointmentController {
     // GET /api/appointments/my
     @GetMapping("/my")
     public ResponseEntity<List<AppointmentResponse>> myAppointments(
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size,
             @RequestHeader("Authorization") String authHeader) {
-        return ResponseEntity.ok(appointmentService.getMyAppointments(authHeader));
+        return ResponseEntity.ok(appointmentService.getMyAppointments(authHeader,page,size));
     }
 
     // PUT /api/appointments/{id}/cancel

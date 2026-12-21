@@ -29,6 +29,8 @@ public class AppointmentService {
 
     @Value("${cache.ttl-minutes:10}")
     private long cacheTtlMinutes;
+    private static final String DIRECTORY_VERSION = "appointment:doctor-directory:v2:version";
+    private static final String DIRECTORY_PREFIX = "appointment:doctor-directory:v2:";
 
     @Transactional
     public DoctorResponse registerDoctor(DoctorProfileRequest request, String authHeader) {
@@ -56,59 +58,48 @@ public class AppointmentService {
 
         Doctor saved = doctorRepository.save(doctor);
 
-        // Invalidate doctor list cache
-        redisTemplate.delete("doctors:all");
-        redisTemplate.delete("doctors:" + request.getSpecialization().toLowerCase());
+        // Only a doctor directory mutation changes the cached directory, and only after commit.
+        afterCommit(this::invalidateDirectory);
 
         return toDoctorResponse(saved);
     }
 
     // ── Get doctors with Redis Cache-Aside pattern ──────────────────────────
 
-    public List<DoctorResponse> getDoctors(String specialization) {
-        String cacheKey = "doctors:" + (specialization != null ? specialization.toLowerCase() : "all");
-
-        // 1. Check Redis first
-        String cached = redisTemplate.opsForValue().get(cacheKey);
-        if (cached != null) {
+    public List<DoctorResponse> getDoctors(String specialization, int page, int size) {
+        var paging = pageRequest(page,size);
+        // One public cached default page. Arbitrary filter strings never create Redis keys.
+        String cacheKey = null;
+        if (specialization == null && page == 0 && size == 50) {
             try {
-                return objectMapper.readValue(cached,
-                        objectMapper.getTypeFactory().constructCollectionType(List.class, DoctorResponse.class));
-            } catch (Exception ignored) {}
+                String generation = redisTemplate.opsForValue().get(DIRECTORY_VERSION);
+                cacheKey = DIRECTORY_PREFIX + (generation == null ? "0" : generation);
+                String cached = redisTemplate.opsForValue().get(cacheKey);
+                if (cached != null) return objectMapper.readValue(cached,
+                        objectMapper.getTypeFactory().constructCollectionType(List.class,DoctorResponse.class));
+            } catch (Exception ignored) { /* A Redis outage does not prevent a directory read. */ }
         }
-
-        // 2. Cache miss — query PostgreSQL
-        List<Doctor> doctors = (specialization != null)
-                ? doctorRepository.findBySpecializationIgnoreCase(specialization)
-                : doctorRepository.findByAvailableTrue();
-
-        List<DoctorResponse> response = doctors.stream()
-                .map(this::toDoctorResponse)
-                .collect(Collectors.toList());
-
-        // 3. Store in Redis with TTL
-        try {
-            redisTemplate.opsForValue().set(cacheKey,
-                    objectMapper.writeValueAsString(response),
-                    cacheTtlMinutes, TimeUnit.MINUTES);
-        } catch (Exception ignored) {}
-
+        List<Doctor> doctors = specialization == null ? doctorRepository.findByAvailableTrueOrderByIdAsc(paging)
+                : doctorRepository.findBySpecializationIgnoreCaseOrderByIdAsc(specialization,paging);
+        List<DoctorResponse> response = doctors.stream().map(this::toDoctorResponse).toList();
+        if (cacheKey != null) {
+            try { redisTemplate.opsForValue().set(cacheKey,objectMapper.writeValueAsString(response),cacheTtlMinutes,TimeUnit.MINUTES); }
+            catch (Exception ignored) {}
+        }
         return response;
     }
 
-    // ── Get available slots for a doctor ───────────────────────────────────
+    @Transactional(readOnly = true)
+    public List<TimeSlotResponse> getAvailableSlots(Long doctorId, int page, int size) {
+        return timeSlotRepository.findAvailable(doctorId,java.time.LocalDateTime.now(),pageRequest(page,size))
+                .stream().map(slot -> TimeSlotResponse.builder().id(slot.getId()).doctorId(slot.getDoctor().getId())
+                        .doctorName(slot.getDoctor().getName()).slotTime(slot.getSlotTime()).isBooked(slot.getIsBooked()).build()).toList();
+    }
 
-    public List<TimeSlotResponse> getAvailableSlots(Long doctorId) {
-        return timeSlotRepository.findByDoctorIdAndIsBookedFalse(doctorId)
-                .stream()
-                    .map(slot -> TimeSlotResponse.builder()
-                            .id(slot.getId())
-                            .doctorId(slot.getDoctor().getId())
-                            .doctorName(slot.getDoctor().getName())
-                            .slotTime(slot.getSlotTime())
-                            .isBooked(slot.getIsBooked())
-                            .build())
-                    .collect(Collectors.toList());
+    private org.springframework.data.domain.PageRequest pageRequest(int page,int size) {
+        if (page < 0 || page > 10000 || size < 1 || size > 100)
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST);
+        return org.springframework.data.domain.PageRequest.of(page,size);
     }
 
     // ── Book an appointment ─────────────────────────────────────────────────
@@ -127,18 +118,23 @@ public class AppointmentService {
                 .orElseThrow(() -> new RuntimeException("Slot not found"));
         
         // 3. Validate slot
+        if (!slot.getDoctor().getId().equals(request.getDoctorId())) {
+            throw new IllegalArgumentException("Slot does not belong to the specified doctor");
+        }
+        if (slot.getIsBooked()) {
+            // A repeated request from the same patient for the same booking returns its original result.
+            var existing = appointmentRepository.findBySlotIdAndStatus(slot.getId(),Appointment.Status.CONFIRMED);
+            if (existing.isPresent() && existing.get().getPatientId().equals(patientId)
+                    && java.util.Objects.equals(existing.get().getNotes(),request.getNotes()))
+                return toAppointmentResponse(existing.get());
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Slot is already booked");
+        }
+
         if (slot.getSlotTime().isBefore(java.time.LocalDateTime.now())) {
             throw new IllegalArgumentException("Slot has expired");
         }
-        if (slot.getIsBooked()) {
-            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "Slot is already booked");
-        }
 
-        if (!slot.getDoctor().getId().equals(request.getDoctorId())) {
-            throw new RuntimeException("Slot does not belong to the specified doctor");
-        }
-
-        // 3. Mark the slot as booked
+        // Mark the slot as booked
         slot.setIsBooked(true);
         timeSlotRepository.save(slot);
 
@@ -153,21 +149,19 @@ public class AppointmentService {
 
         Appointment saved = appointmentRepository.save(appointment);
 
-        // 5. Invalidate the doctor cache — availability has changed
-        invalidateDoctorCache(slot.getDoctor().getSpecialization());
-
         // 6. Send confirmation email asynchronously (non-blocking)
-        afterCommit(() -> emailService.sendBookingConfirmation(saved));
-
-        return toAppointmentResponse(saved);
+        AppointmentResponse response = toAppointmentResponse(saved);
+        afterCommit(() -> emailService.sendBookingConfirmation(response));
+        return response;
     }
 
     // ── Get patient's appointments ──────────────────────────────────────────
 
-    public List<AppointmentResponse> getMyAppointments(String authHeader) {
+    @Transactional(readOnly = true)
+    public List<AppointmentResponse> getMyAppointments(String authHeader, int page, int size) {
         String token = authHeader.replace("Bearer ", "");
         Long patientId = jwtUtil.extractUserId(token);
-        return appointmentRepository.findByPatientId(patientId)
+        return appointmentRepository.findPatientAppointments(patientId,pageRequest(page,size))
                 .stream()
                 .map(this::toAppointmentResponse)
                 .collect(Collectors.toList());
@@ -200,11 +194,9 @@ public class AppointmentService {
         appointment.setStatus(Appointment.Status.CANCELLED);
         Appointment saved = appointmentRepository.save(appointment);
 
-        // Invalidate cache and send email
-        invalidateDoctorCache(appointment.getDoctor().getSpecialization());
-        afterCommit(() -> emailService.sendCancellationNotice(saved));
-
-        return toAppointmentResponse(saved);
+        AppointmentResponse response = toAppointmentResponse(saved);
+        afterCommit(() -> emailService.sendCancellationNotice(response));
+        return response;
     }
 
     // ── Create Appointment Slot by doctor ──────────────────────────────────────────────────
@@ -224,13 +216,15 @@ public class AppointmentService {
         Doctor doctor = doctorRepository.findByEmail(doctorEmail)
                 .orElseThrow(() -> new RuntimeException("Doctor not found"));
 
+        if (request.getSlotTime().isBefore(java.time.LocalDateTime.now()))
+            throw new IllegalArgumentException("Slot must be in the future");
         TimeSlot slot = TimeSlot.builder()
                 .doctor(doctor)
                 .slotTime(request.getSlotTime())
                 .isBooked(false)
                 .build();
 
-        TimeSlot saved = timeSlotRepository.save(slot);
+        TimeSlot saved = timeSlotRepository.saveAndFlush(slot);
 
         return SlotResponse.builder()
                 .id(saved.getId())
@@ -264,6 +258,8 @@ public class AppointmentService {
             throw new RuntimeException("Cannot delete a booked slot");
         }
 
+        if (appointmentRepository.existsBySlotId(slotId))
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Slot has appointment history");
         timeSlotRepository.delete(slot);
     }
 
@@ -296,10 +292,13 @@ public class AppointmentService {
             throw new RuntimeException("Cannot update a booked slot");
         }
 
-        // 🔄 Update slot time
+        if (appointmentRepository.existsBySlotId(slotId))
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Slot has appointment history");
+        // Update slot time
+        if (request.getSlotTime().isBefore(java.time.LocalDateTime.now())) throw new IllegalArgumentException("Slot must be in the future");
         slot.setSlotTime(request.getSlotTime());
 
-        TimeSlot updated = timeSlotRepository.save(slot);
+        TimeSlot updated = timeSlotRepository.saveAndFlush(slot);
 
         return SlotResponse.builder()
                 .id(updated.getId())
@@ -311,15 +310,17 @@ public class AppointmentService {
     private void afterCommit(Runnable action) {
         org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                 new org.springframework.transaction.support.TransactionSynchronization() {
-                    @Override public void afterCommit() { action.run(); }
+                    @Override public void afterCommit() {
+                        try { action.run(); }
+                        catch (RuntimeException ex) { org.slf4j.LoggerFactory.getLogger(AppointmentService.class).warn("Post-commit action unavailable"); }
+                    }
                 });
     }
 
     // ── Cache invalidation ──────────────────────────────────────────────────
 
-    private void invalidateDoctorCache(String specialization) {
-        redisTemplate.delete("doctors:all");
-        redisTemplate.delete("doctors:" + specialization.toLowerCase());
+    private void invalidateDirectory() {
+        redisTemplate.opsForValue().increment(DIRECTORY_VERSION);
     }
 
     // ── Mappers ─────────────────────────────────────────────────────────────

@@ -14,7 +14,7 @@ jobs:
         service: [auth-service, appointment-service, health-service, mental-health-service, diagnostic-service, gateway]
     services:
       postgres:
-        image: postgres:16
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: medirag
           POSTGRES_PASSWORD: synthetic-ci-postgres
@@ -30,9 +30,10 @@ jobs:
     env:
       POSTGRES_PASSWORD: synthetic-ci-postgres
       REDIS_PASSWORD: ''
-      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/medirag_db?currentSchema=auth
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/medirag_db?currentSchema=auth,public
       SPRING_DATA_REDIS_HOST: localhost
       OPENAI_API_KEY: ''
+      MEDIRAG_DB_REVIEW_TEST: 'true'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -44,7 +45,7 @@ jobs:
       - name: Generate ephemeral test signing key
         run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - name: Prepare synthetic test schema
-        run: docker exec '${{ job.services.postgres.id }}' psql -U medirag -d medirag_db -c 'CREATE SCHEMA IF NOT EXISTS auth;'
+        run: docker exec '${{ job.services.postgres.id }}' psql -U medirag -d medirag_db -c 'CREATE SCHEMA IF NOT EXISTS auth; CREATE SCHEMA IF NOT EXISTS appointment; CREATE SCHEMA IF NOT EXISTS health; CREATE SCHEMA IF NOT EXISTS mental_health; CREATE SCHEMA IF NOT EXISTS diagnostic; CREATE EXTENSION IF NOT EXISTS vector;'
       - name: Compile and test
         working-directory: ${{ matrix.service }}
         shell: bash

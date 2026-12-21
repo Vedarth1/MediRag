@@ -5,7 +5,8 @@ import lombok.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "chat_messages", schema = "mental_health")
+@Table(name = "chat_messages", schema = "mental_health", indexes =
+        @Index(name = "idx_chat_messages_session_recent", columnList = "session_id,sent_at,id"))
 @Getter
 @Setter
 @Builder

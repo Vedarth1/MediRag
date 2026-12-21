@@ -32,6 +32,11 @@ public class HealthProfile {
     // Computed — stored for quick access
     private Double bmi;
 
+    @Column(length = 36)
+    private String generationToken;
+    private java.time.LocalDateTime generationStartedAt;
+    private Boolean generationInvalidated;
+
     @PrePersist
     @PreUpdate
     protected void computeBmi() {

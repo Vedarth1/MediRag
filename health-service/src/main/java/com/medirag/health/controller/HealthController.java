@@ -49,8 +49,9 @@ public class HealthController {
     public ResponseEntity<List<SleepLogResponse>> getSleepLogs(
             @RequestHeader("Authorization") String authHeader,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return ResponseEntity.ok(healthService.getSleepLogs(authHeader, from, to));
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
+        return ResponseEntity.ok(healthService.getSleepLogs(authHeader,from,to,page,size));
     }
 
     // POST /api/health/meal-plan/generate
@@ -64,8 +65,9 @@ public class HealthController {
     // GET /api/health/meal-plan
     @GetMapping("/meal-plan")
     public ResponseEntity<List<MealPlanResponse>> getMealPlans(
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size,
             @RequestHeader("Authorization") String authHeader) {
-        return ResponseEntity.ok(healthService.getMealPlans(authHeader));
+        return ResponseEntity.ok(healthService.getMealPlans(authHeader,page,size));
     }
 
     @DeleteMapping("/my-data")

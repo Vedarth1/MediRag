@@ -15,7 +15,7 @@ class RagSecurityRegressionTest {
     private final RetrievalService retrieval = mock(RetrievalService.class);
     private final RestTemplate provider = mock(RestTemplate.class);
     private final AIAnalysisService service = new AIAnalysisService(provider, new ObjectMapper(),
-            mock(MinioService.class), retrieval, new PromptBuilderService());
+            retrieval, new PromptBuilderService());
     private final ScanUpload scan = ScanUpload.builder().id(1L).build();
     private final RetrievedChunkDto source = RetrievedChunkDto.builder().chunkId(7L)
             .sourceTitle("Synthetic reference").sourceUrl("https://example.test/reference")

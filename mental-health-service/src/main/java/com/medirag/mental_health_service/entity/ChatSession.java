@@ -7,7 +7,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "chat_sessions", schema = "mental_health")
+@Table(name = "chat_sessions", schema = "mental_health", indexes = {
+        @Index(name = "idx_chat_sessions_owner_recent", columnList = "user_id,last_message_at,id"),
+        @Index(name = "idx_chat_sessions_owner_claim", columnList = "user_id,active_request_since")})
 @Getter
 @Setter
 @Builder
@@ -34,6 +36,10 @@ public class ChatSession {
     private LocalDateTime createdAt;
 
     private LocalDateTime lastMessageAt;
+
+    @Column(length = 36)
+    private String activeRequestToken;
+    private LocalDateTime activeRequestSince;
 
     // One session has many messages — load them when needed
     @OneToMany(mappedBy = "session", cascade = CascadeType.ALL,

@@ -35,7 +35,9 @@ public class DiagnosticAnalysisWorker {
     @Scheduled(fixedDelayString = "${rag.job-poll-ms:1000}")
     public void processQueue() {
         transaction.executeWithoutResult(status -> scans.failStale(ANALYSING, FAILED, LocalDateTime.now().minusMinutes(30)));
-        List<ScanUpload> pending = scans.findByStatusOrderByUploadedAtAsc(UPLOADED, PageRequest.of(0, 5));
+        // Privacy deletions must not wait behind several expensive ingestion tasks.
+        processDueDeletes();
+        List<ScanUpload> pending = scans.findClaimable(UPLOADED,ANALYSING,maxActiveIngestions,PageRequest.of(0,5));
         for (ScanUpload scan : pending) {
             String token = UUID.randomUUID().toString();
             Boolean claimed = transaction.execute(status -> {
@@ -45,9 +47,15 @@ public class DiagnosticAnalysisWorker {
                 return scans.claim(scan.getId(), UPLOADED, ANALYSING, LocalDateTime.now(), token,
                         DiagnosticService.MAX_ATTEMPTS) == 1;
             });
-            if (Boolean.TRUE.equals(claimed)) process(scan, token);
+            if (Boolean.TRUE.equals(claimed)) {
+                process(scan, token);
+                processDueDeletes();
+            }
         }
-        for (ScanUpload scan : scans.findByStatusOrderByUploadedAtAsc(DELETE_PENDING, PageRequest.of(0, 5))) {
+    }
+
+    private void processDueDeletes() {
+        for (ScanUpload scan : scans.findDueDeletes(DELETE_PENDING,LocalDateTime.now(),PageRequest.of(0,5))) {
             remove(scan.getId());
         }
     }
@@ -88,7 +96,19 @@ public class DiagnosticAnalysisWorker {
                     + ":" + page.method() + (page.ocrConfidence() == null ? "" : ":" + Math.round(page.ocrConfidence()))).collect(java.util.stream.Collectors.joining(",")));
             report.setScan(active);
             DiagnosticReport saved = reports.saveAndFlush(report);
-            saved.setReportPdfUrl(pdf.generateAndUpload(saved, active));
+            String reportObject = pdf.generateAndUpload(saved,active);
+            saved.setReportPdfUrl(reportObject);
+            if (reportObject != null) {
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override public void afterCompletion(int result) {
+                                if (result == STATUS_ROLLED_BACK) {
+                                    try { pdf.deleteReport(reportObject); }
+                                    catch (RuntimeException ex) { log.error("Receipt rollback storage cleanup failed"); }
+                                }
+                            }
+                        });
+            }
             active.setReport(saved);
             active.setStatus(COMPLETED);
             active.setAnalysisToken(null);
@@ -96,11 +116,17 @@ public class DiagnosticAnalysisWorker {
         });
     }
 
+    static long deletionDelay(int attempt) {
+        long base = Math.min(300, 2L << Math.min(8,Math.max(0,attempt-1)));
+        return base + java.util.concurrent.ThreadLocalRandom.current().nextLong(1,Math.max(2,base/4+1));
+    }
+
     private void remove(Long id) {
         try {
             transaction.executeWithoutResult(status -> {
                 ScanUpload scan = scans.lockById(id).orElse(null);
-                if (scan == null || scan.getStatus() != DELETE_PENDING) return;
+                if (scan == null || scan.getStatus() != DELETE_PENDING
+                        || (scan.getDeletionRetryAt() != null && scan.getDeletionRetryAt().isAfter(LocalDateTime.now()))) return;
                 if (scan.getReport() != null) pdf.deleteReport(scan.getReport().getReportPdfUrl());
                 storage.deleteScan(scan.getFileUrl());
                 index.delete(id);
@@ -108,7 +134,15 @@ public class DiagnosticAnalysisWorker {
             });
             log.info("Diagnostic deletion processed");
         } catch (RuntimeException ex) {
-            // The row remains DELETE_PENDING and the idempotent object delete can be retried.
+            // The idempotent delete remains pending. Back off persistently across worker restarts.
+            try {
+                transaction.executeWithoutResult(status -> scans.lockById(id).filter(s -> s.getStatus() == DELETE_PENDING)
+                        .ifPresent(s -> {
+                            int attempts = s.getDeletionAttempts() == null ? 1 : Math.min(30,s.getDeletionAttempts()+1);
+                            s.setDeletionAttempts(attempts);
+                            s.setDeletionRetryAt(LocalDateTime.now().plusSeconds(deletionDelay(attempts)));
+                        }));
+            } catch (RuntimeException ignored) { log.warn("Deletion backoff update failed"); }
             log.error("Diagnostic deletion failed; will retry");
         }
     }

@@ -8,6 +8,8 @@ import java.time.LocalDateTime;
 @Table(name = "scan_uploads", schema = "diagnostic", indexes = {
     @Index(name = "idx_scan_patient_uploaded", columnList = "patient_id,uploaded_at"),
     @Index(name = "idx_scan_status_uploaded", columnList = "status,uploaded_at"),
+    @Index(name = "idx_scan_owner_status", columnList = "patient_id,status,uploaded_at"),
+    @Index(name = "idx_scan_status_lease", columnList = "status,analysis_started_at"),
     @Index(name = "idx_scan_owner_hash_type", columnList = "patient_id,content_sha256,scan_type", unique = true)
 })
 @Getter
@@ -15,7 +17,7 @@ import java.time.LocalDateTime;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class ScanUpload {
+public class ScanUpload implements com.medirag.diagnostic_service.dto.ScanMetadata {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -76,8 +78,8 @@ public class ScanUpload {
     private String extractionState;
     @Column(columnDefinition="text")
     private String pageManifest;
-
-    public int attempts() { return analysisAttempts == null ? 0 : analysisAttempts; }
+    private LocalDateTime deletionRetryAt;
+    private Integer deletionAttempts;
 
     @Column(length = 10)
     private String pipeline;   // "IMAGE" or "REPORT"

@@ -20,8 +20,10 @@ spring:
     username: ${POSTGRES_USER:medirag}
     password: ${POSTGRES_PASSWORD}
     hikari:
-      maximum-pool-size: 10
-      minimum-idle: 5
+      maximum-pool-size: ${DB_POOL_MAX:10}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
+      connection-timeout: 5000
+      validation-timeout: 3000
 
   jpa:
     open-in-view: false
@@ -35,6 +37,8 @@ spring:
 
   data:
     redis:
+      timeout: 2s
+      connect-timeout: 2s
       password: ${REDIS_PASSWORD}
       host: redis
       port: 6379
@@ -58,7 +62,6 @@ minio:
   scan-bucket: medirag-scans
   report-bucket: medirag-reports
   presigned-expiry-minutes: 15
-  public-url: http://localhost:9000
 
 openai:
   api-key: ${OPENAI_API_KEY:}
@@ -80,7 +83,6 @@ rag:
   similarity-threshold: 0.3
   chunk-size: 500
   chunk-overlap: 50
-  preliminary-vision-max-tokens: 150
 
 logging:
   structured:
@@ -111,7 +113,6 @@ spring:
 minio:
   endpoint: http://localhost:9000
   presigned-endpoint: http://localhost:9000
-  public-url: http://localhost:9000
 
 embedding:
   service-url: http://localhost:8086

@@ -20,11 +20,13 @@ spring:
     username: ${POSTGRES_USER:medirag}
     password: ${POSTGRES_PASSWORD}
     hikari:
-      maximum-pool-size: 10
-      minimum-idle: 5
-      connection-timeout: 20000
+      maximum-pool-size: ${DB_POOL_MAX:10}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
+      connection-timeout: 5000
+      validation-timeout: 3000
 
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: ${HIBERNATE_DDL_AUTO:update}        # auto-creates tables on first run
     properties:
@@ -35,6 +37,8 @@ spring:
 
   data:
     redis:
+      timeout: 2s
+      connect-timeout: 2s
       password: ${REDIS_PASSWORD}
       host: redis
       port: 6379

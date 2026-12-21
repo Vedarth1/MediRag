@@ -6,10 +6,12 @@ import java.time.LocalDate;
 import java.util.List;
 
 public interface SleepLogRepository extends JpaRepository<SleepLog, Long> {
-    long deleteByUserId(Long userId);
-    List<SleepLog> findByUserIdOrderByDateDesc(Long userId);
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query("delete from SleepLog e where e.userId = :owner")
+    int deleteByUserId(@org.springframework.data.repository.query.Param("owner") Long userId);
+    List<SleepLog> findByUserIdOrderByDateDescIdDesc(Long userId, org.springframework.data.domain.Pageable pageable);
 
     // Date range query — Spring Data parses this method name automatically
-    List<SleepLog> findByUserIdAndDateBetweenOrderByDateAsc(
-            Long userId, LocalDate from, LocalDate to);
+    List<SleepLog> findByUserIdAndDateBetweenOrderByDateAscIdAsc(
+            Long userId, LocalDate from, LocalDate to, org.springframework.data.domain.Pageable pageable);
 }

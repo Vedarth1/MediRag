@@ -5,7 +5,10 @@ import lombok.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "appointments", schema = "appointment")
+@Table(name = "appointments", schema = "appointment", indexes = {
+        @Index(name = "idx_appointments_patient_recent", columnList = "patient_id,booked_at,id"),
+        @Index(name = "idx_appointments_slot", columnList = "slot_id"),
+        @Index(name = "idx_appointments_doctor", columnList = "doctor_id")})
 @Getter
 @Setter
 @Builder
@@ -24,11 +27,11 @@ public class Appointment {
     @Column(nullable = false)
     private String patientEmail;
 
-    @ManyToOne(fetch = FetchType.EAGER)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "doctor_id", nullable = false)
     private Doctor doctor;
 
-    @ManyToOne(fetch = FetchType.EAGER)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "slot_id", nullable = false)
     private TimeSlot slot;
 

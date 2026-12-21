@@ -1,6 +1,6 @@
 package com.medirag.appointment.service;
 
-import com.medirag.appointment.entity.Appointment;
+import com.medirag.appointment.dto.AppointmentResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.mail.SimpleMailMessage;
@@ -17,8 +17,8 @@ public class EmailService {
     private final JavaMailSender mailSender;
 
     // @Async means this runs in a separate thread — caller doesn't wait
-    @Async
-    public void sendBookingConfirmation(Appointment appointment) {
+    @Async("appointmentEmailExecutor")
+    public void sendBookingConfirmation(AppointmentResponse appointment) {
         try {
             SimpleMailMessage message = new SimpleMailMessage();
             message.setTo(appointment.getPatientEmail());
@@ -32,14 +32,14 @@ public class EmailService {
         }
     }
 
-    @Async
-    public void sendCancellationNotice(Appointment appointment) {
+    @Async("appointmentEmailExecutor")
+    public void sendCancellationNotice(AppointmentResponse appointment) {
         try {
             SimpleMailMessage message = new SimpleMailMessage();
             message.setTo(appointment.getPatientEmail());
             message.setSubject("Appointment Cancelled — MediRAG");
-            message.setText("Your appointment with Dr. " + appointment.getDoctor().getName()
-                    + " on " + appointment.getSlot().getSlotTime()
+            message.setText("Your appointment with Dr. " + appointment.getDoctorName()
+                    + " on " + appointment.getSlotTime()
                     + " has been cancelled.");
             mailSender.send(message);
         } catch (Exception e) {
@@ -47,7 +47,7 @@ public class EmailService {
         }
     }
 
-    private String buildConfirmationText(Appointment appointment) {
+    private String buildConfirmationText(AppointmentResponse appointment) {
         return String.format("""
                 Dear Patient,
                 
@@ -62,9 +62,9 @@ public class EmailService {
                 
                 — MediRAG Team
                 """,
-                appointment.getDoctor().getName(),
-                appointment.getDoctor().getSpecialization(),
-                appointment.getSlot().getSlotTime(),
+                appointment.getDoctorName(),
+                appointment.getSpecialization(),
+                appointment.getSlotTime(),
                 appointment.getStatus()
         );
     }

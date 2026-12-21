@@ -31,12 +31,8 @@ public class AIAnalysisService {
     private String model;
     @Value("${openai.allow-external-private:false}") private boolean allowExternal;
 
-    @Value("${rag.preliminary-vision-max-tokens:150}")
-    private int stage1MaxTokens;
-
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
-    private final MinioService minioService;
     private final RetrievalService retrievalService;
     private final PromptBuilderService promptBuilder;
 

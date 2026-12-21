@@ -14,5 +14,9 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
     @Query("select a from Appointment a where a.id = :id")
     Optional<Appointment> findByIdForUpdate(@Param("id") Long id);
 
-    List<Appointment> findByPatientId(Long patientId);
+    Optional<Appointment> findBySlotIdAndStatus(Long slotId, Appointment.Status status);
+    boolean existsBySlotId(Long slotId);
+
+    @Query("select a from Appointment a join fetch a.doctor join fetch a.slot where a.patientId = :owner order by a.bookedAt desc, a.id desc")
+    List<Appointment> findPatientAppointments(@Param("owner") Long owner, org.springframework.data.domain.Pageable pageable);
 }

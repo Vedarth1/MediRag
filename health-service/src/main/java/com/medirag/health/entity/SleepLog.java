@@ -6,7 +6,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "sleep_logs", schema = "health")
+@Table(name = "sleep_logs", schema = "health", indexes =
+        @Index(name = "idx_sleep_owner_date", columnList = "user_id,date,id"))
 @Getter
 @Setter
 @Builder

@@ -3,12 +3,10 @@ package com.medirag.diagnostic_service.service;
 import com.medirag.diagnostic_service.dto.KnowledgeChunkAdminRequest;
 import com.medirag.diagnostic_service.entity.MedicalKnowledgeChunk;
 import com.medirag.diagnostic_service.repository.KnowledgeChunkRepository;
-import com.pgvector.PGvector;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,7 +37,6 @@ public class KnowledgeIngestionService {
      *
      * @return number of chunks successfully ingested
      */
-    @Transactional
     public int ingest(KnowledgeChunkAdminRequest request) {
         log.info("Starting knowledge ingestion: type={}, contentLength={}chars",
                 request.getSourceType(),

@@ -200,9 +200,11 @@ public class DocumentAnswerService {
 
     private List<Passage> collect(List<ScanUpload> reports, List<float[]> vectors) {
         List<Passage> passages = new ArrayList<>();
+        var indexed = index == null ? java.util.Map.<Long,java.util.List<com.medirag.diagnostic_service.repository.PrivateDocumentChunkRepository.Evidence>>of()
+                : index.load(reports.stream().filter(report -> report.getIndexVersion() != null).toList());
         for (ScanUpload report : reports) {
             if (index != null && report.getIndexVersion() != null) {
-                for (var chunk : index.load(report)) {
+                for (var chunk : indexed.getOrDefault(report.getId(),List.of())) {
                     passages.add(new Passage(passages.size()+1,report.getId(),report.getFileName(),chunk.getPageNumber(),
                             chunk.getContent(),chunk.getMethod(),chunk.getOcrConfidence(),readValues(chunk.getStructuredValues())));
                     vectors.add(chunk.getEmbedding());
@@ -233,7 +235,7 @@ public class DocumentAnswerService {
     }
 
     private List<MedicalValueExtractor.Value> readValues(String json) {
-        if (json == null) return List.of();
+        if (json == null || "[]".equals(json)) return List.of();
         try { return mapper.readValue(json,new com.fasterxml.jackson.core.type.TypeReference<>() {}); }
         catch (com.fasterxml.jackson.core.JsonProcessingException ex) { throw new IllegalStateException("Invalid value index"); }
     }
@@ -259,18 +261,6 @@ public class DocumentAnswerService {
         for (Score score:scores) if(seen.add(score.p().scanId()) && chosen.size()<TOP_K) chosen.add(score.p());
         for (Score score:scores) if(!chosen.contains(score.p()) && chosen.size()<TOP_K) chosen.add(score.p());
         return chosen;
-    }
-
-    static List<Passage> rank(List<Passage> candidates, List<float[]> vectors, List<float[]> queries, double threshold) {
-        record Scored(Passage passage, double score) {}
-        List<Scored> scored = new ArrayList<>();
-        for (int i = 0; i < candidates.size(); i++) {
-            float[] vector = vectors.get(i);
-            double score = queries.stream().mapToDouble(query -> cosine(query, vector)).max().orElse(-1);
-            if (score >= threshold) scored.add(new Scored(candidates.get(i), score));
-        }
-        return scored.stream().sorted(Comparator.comparingDouble(Scored::score).reversed()
-                .thenComparing(x -> x.passage().sourceId())).limit(TOP_K).map(Scored::passage).toList();
     }
 
     private static double cosine(float[] a, float[] b) {

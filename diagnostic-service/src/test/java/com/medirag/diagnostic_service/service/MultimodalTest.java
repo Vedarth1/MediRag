@@ -61,9 +61,13 @@ class MultimodalTest {
         var embedding=mock(EmbeddingClient.class);
         var storage=mock(MinioService.class);
         var scan=ScanUpload.builder().id(9L).patientId(5L).indexVersion(1).fileName("photo.png").pipeline("IMAGE").build();
-        var chunk=com.medirag.diagnostic_service.entity.PrivateDocumentChunk.builder().scan(scan).method("OCR").ocrConfidence(93.0)
-                .content("Synthetic glucose 108 mg/dL").embedding(new float[]{1,0}).build();
-        when(repo.findOwned(9L,5L)).thenReturn(List.of(chunk));
+        var chunk=mock(PrivateDocumentChunkRepository.Evidence.class);
+        when(chunk.getScanId()).thenReturn(9L);
+        when(chunk.getMethod()).thenReturn("OCR");
+        when(chunk.getOcrConfidence()).thenReturn(93.0);
+        when(chunk.getContent()).thenReturn("Synthetic glucose 108 mg/dL");
+        when(chunk.getEmbedding()).thenReturn(new float[]{1,0});
+        when(repo.findOwnedEvidence(List.of(9L),5L,ScanUpload.ScanStatus.COMPLETED)).thenReturn(List.of(chunk));
         when(embedding.embed("glucose")).thenReturn(new float[]{1,0});
         var service=new DocumentAnswerService(storage,mock(ReportTextExtractionService.class),mock(DocumentChunkingService.class),
                 embedding,mock(RestTemplate.class),new ObjectMapper());
@@ -73,6 +77,7 @@ class MultimodalTest {
         assertEquals("OCR",result.citations().getFirst().kind());
         assertEquals(93.0,result.citations().getFirst().ocrConfidence());
         verifyNoInteractions(storage); verify(embedding,never()).embedBatch(anyList());
+        verify(repo).findOwnedEvidence(List.of(9L),5L,ScanUpload.ScanStatus.COMPLETED);
     }
 
     @Test void fabricatedNumericAnswerAndVisualSourceAreRejected() throws Exception {

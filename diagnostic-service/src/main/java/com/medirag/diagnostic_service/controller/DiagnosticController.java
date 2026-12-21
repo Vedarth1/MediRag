@@ -64,8 +64,8 @@ public class DiagnosticController {
     // GET /api/diagnostics/my
     @GetMapping("/my")
     public ResponseEntity<List<ScanUploadResponse>> myScans(
-            @RequestHeader("Authorization") String authHeader) {
-        return ResponseEntity.ok(diagnosticService.getMyScan(authHeader));
+            @RequestHeader("Authorization") String authHeader, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
+        return ResponseEntity.ok(diagnosticService.getMyScan(authHeader,page,size));
     }
 
     // GET /api/diagnostics/{scanId}/report

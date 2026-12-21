@@ -20,6 +20,11 @@ import org.springframework.security.access.AccessDeniedException;
 @RequiredArgsConstructor
 public class AuthService {
 
+    private static final DefaultRedisScript<Long> LOGIN_LIMIT_SCRIPT = new DefaultRedisScript<>(
+            "local n=redis.call('INCR', KEYS[1]); if n==1 then redis.call('EXPIRE', KEYS[1], 60) end; return n",Long.class);
+    private static final DefaultRedisScript<Long> LOGOUT_SCRIPT = new DefaultRedisScript<>(
+            "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0",Long.class);
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
@@ -72,9 +77,7 @@ public class AuthService {
     public AuthResponse login(LoginRequest request) {
         validatePasswordLength(request.getPassword());
         String emailKey = loginRateKey(request.getEmail());
-        var limitScript = new DefaultRedisScript<Long>(
-                "local n=redis.call('INCR', KEYS[1]); if n==1 then redis.call('EXPIRE', KEYS[1], 60) end; return n", Long.class);
-        Long attempts = redisTemplate.execute(limitScript, List.of("login-attempt:" + emailKey));
+        Long attempts = redisTemplate.execute(LOGIN_LIMIT_SCRIPT, List.of("login-attempt:" + emailKey));
         if (attempts == null || attempts > 5) {
             throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS);
         }
@@ -123,10 +126,7 @@ public class AuthService {
 
     public void logout(String token) {
         // Atomic compare-and-delete prevents a stale session from revoking a newer one.
-        var script = new DefaultRedisScript<Long>(
-                "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0",
-                Long.class);
-        redisTemplate.execute(script, List.of("jwt:" + jwtUtil.extractEmail(token)),
+        redisTemplate.execute(LOGOUT_SCRIPT, List.of("jwt:" + jwtUtil.extractEmail(token)),
                 jwtUtil.extractTokenId(token));
     }
 }

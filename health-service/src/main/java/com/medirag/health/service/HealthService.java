@@ -7,16 +7,12 @@ import com.medirag.health.repository.*;
 import com.medirag.health.security.JwtUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -27,12 +23,12 @@ public class HealthService {
     private final SleepLogRepository sleepLogRepository;
     private final MealPlanRepository mealPlanRepository;
     private final JwtUtil jwtUtil;
-    private final StringRedisTemplate redisTemplate;
     private final OpenAIService openAIService;
     private final ObjectMapper objectMapper;
 
-    @Value("${cache.ttl-minutes:30}")
-    private long cacheTtlMinutes;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final org.springframework.transaction.support.TransactionTemplate transaction;
+    private static final java.time.Duration GENERATION_LEASE = java.time.Duration.ofMinutes(2);
 
     // ── Health Profile ──────────────────────────────────────────────────────
 
@@ -40,7 +36,8 @@ public class HealthService {
     public HealthProfileResponse saveProfile(HealthProfileRequest request, String authHeader) {
         Long userId = extractUserId(authHeader);
 
-        // Upsert — create if not exists, update if exists
+        lockOwner(userId);
+        // Upsert — serialize creation and edits for the owner.
         HealthProfile profile = profileRepository.findByUserId(userId)
                 .orElse(HealthProfile.builder().userId(userId).build());
 
@@ -51,10 +48,9 @@ public class HealthService {
         profile.setConditions(request.getConditions());
         // BMI is auto-computed by @PrePersist / @PreUpdate
 
-        HealthProfile saved = profileRepository.save(profile);
-
-        // Invalidate cached meal plans — new profile may need new plan
-        redisTemplate.delete("mealplans:" + userId);
+        // A changed profile invalidates a claimed generation. Its stale completion cannot be persisted.
+        profile.setGenerationInvalidated(profile.getGenerationToken() != null);
+        HealthProfile saved = profileRepository.saveAndFlush(profile);
 
         return toProfileResponse(saved);
     }
@@ -72,6 +68,7 @@ public class HealthService {
     public SleepLogResponse logSleep(SleepLogRequest request, String authHeader) {
         Long userId = extractUserId(authHeader);
 
+        lockOwner(userId);
         SleepLog log = SleepLog.builder()
                 .userId(userId)
                 .date(request.getDate())
@@ -86,76 +83,90 @@ public class HealthService {
         return toSleepResponse(sleepLogRepository.save(log));
     }
 
-    public List<SleepLogResponse> getSleepLogs(String authHeader, LocalDate from, LocalDate to) {
+    public List<SleepLogResponse> getSleepLogs(String authHeader, LocalDate from, LocalDate to, int page, int size) {
         Long userId = extractUserId(authHeader);
-
-        List<SleepLog> logs = (from != null && to != null)
-                ? sleepLogRepository.findByUserIdAndDateBetweenOrderByDateAsc(userId, from, to)
-                : sleepLogRepository.findByUserIdOrderByDateDesc(userId);
-
-        return logs.stream().map(this::toSleepResponse).collect(Collectors.toList());
+        var paging = pageRequest(page,size);
+        if ((from == null) != (to == null) || (from != null && from.isAfter(to)))
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,"Invalid date range");
+        List<SleepLog> logs = from == null
+                ? sleepLogRepository.findByUserIdOrderByDateDescIdDesc(userId,paging)
+                : sleepLogRepository.findByUserIdAndDateBetweenOrderByDateAscIdAsc(userId,from,to,paging);
+        return logs.stream().map(this::toSleepResponse).toList();
     }
 
-    // ── Meal Plans ──────────────────────────────────────────────────────────
-
-    public List<MealPlanResponse> getMealPlans(String authHeader) {
-        Long userId = extractUserId(authHeader);
-        String cacheKey = "mealplans:" + userId;
-
-        // Cache-Aside — check Redis first
-        String cached = redisTemplate.opsForValue().get(cacheKey);
-        if (cached != null) {
-            try {
-                return objectMapper.readValue(cached,
-                        objectMapper.getTypeFactory()
-                                .constructCollectionType(List.class, MealPlanResponse.class));
-            } catch (Exception ignored) {}
-        }
-
-        List<MealPlanResponse> plans = mealPlanRepository
-                .findByUserIdOrderByDateDesc(userId)
-                .stream()
-                .map(this::toMealPlanResponse)
-                .collect(Collectors.toList());
-
-        try {
-            redisTemplate.opsForValue().set(cacheKey,
-                    objectMapper.writeValueAsString(plans),
-                    cacheTtlMinutes, TimeUnit.MINUTES);
-        } catch (Exception ignored) {}
-
-        return plans;
+    public List<MealPlanResponse> getMealPlans(String authHeader, int page, int size) {
+        // Private health data is served from its authoritative indexed table. No stale Redis copy.
+        return mealPlanRepository.findByUserIdOrderByDateDescIdDesc(extractUserId(authHeader),pageRequest(page,size))
+                .stream().map(this::toMealPlanResponse).toList();
     }
 
-    @Transactional
     public MealPlanResponse generateMealPlan(String authHeader) {
-        Long userId = extractUserId(authHeader);
-
-        // Needs a health profile to personalise the plan
-        HealthProfile profile = profileRepository.findByUserId(userId)
-                .orElseThrow(() -> new RuntimeException(
-                        "Please create your health profile first before generating a meal plan."));
-
-        // Call OpenAI
-        AiMealResult aiResponse = openAIService.generateMealPlan(profile);
-
-        // Parse the AI JSON response
-        MealPlan plan = parseMealPlanFromAI(aiResponse.getMealsJson(), userId,aiResponse.isAiGenerated());
-        MealPlan saved = mealPlanRepository.save(plan);
-
-        // Invalidate the meal plan cache
-        redisTemplate.delete("mealplans:" + userId);
-
-        return toMealPlanResponse(saved);
+        Long owner = extractUserId(authHeader);
+        String token = java.util.UUID.randomUUID().toString();
+        HealthProfile snapshot = transaction.execute(status -> {
+            lockOwner(owner);
+            HealthProfile profile = profileRepository.findByUserId(owner).orElseThrow(() ->
+                    new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND,"Create a health profile first"));
+            var now = java.time.LocalDateTime.now();
+            if (profile.getGenerationToken() != null && profile.getGenerationStartedAt() != null
+                    && profile.getGenerationStartedAt().isAfter(now.minus(GENERATION_LEASE))) {
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Meal plan generation already in progress");
+            }
+            profile.setGenerationToken(token);
+            profile.setGenerationStartedAt(now);
+            profile.setGenerationInvalidated(false);
+            return profile;
+        });
+        boolean committed = false;
+        try {
+            AiMealResult aiResponse = openAIService.generateMealPlan(snapshot);
+            MealPlan result = parseMealPlanFromAI(aiResponse.getMealsJson(),owner,aiResponse.isAiGenerated());
+            MealPlanResponse response = transaction.execute(status -> {
+                lockOwner(owner);
+                HealthProfile profile = profileRepository.findByUserId(owner)
+                        .filter(p -> token.equals(p.getGenerationToken()) && !Boolean.TRUE.equals(p.getGenerationInvalidated())).orElseThrow(() ->
+                                new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Health profile changed during generation"));
+                MealPlan saved = mealPlanRepository.save(result);
+                profile.setGenerationToken(null);
+                profile.setGenerationStartedAt(null);
+                profile.setGenerationInvalidated(false);
+                return toMealPlanResponse(saved);
+            });
+            committed = true;
+            return response;
+        } finally {
+            if (!committed) {
+                try {
+                    transaction.executeWithoutResult(status -> {
+                        lockOwner(owner);
+                        profileRepository.findByUserId(owner).filter(p -> token.equals(p.getGenerationToken())).ifPresent(p -> {
+                            p.setGenerationToken(null);
+                            p.setGenerationStartedAt(null);
+                            p.setGenerationInvalidated(false);
+                        });
+                    });
+                } catch (RuntimeException ex) { log.warn("Meal generation claim cleanup failed; lease provides recovery"); }
+            }
+        }
     }
 
     @Transactional
     public void deleteMyData(String authHeader) {
         Long userId = extractUserId(authHeader);
+        lockOwner(userId);
         mealPlanRepository.deleteByUserId(userId);
         sleepLogRepository.deleteByUserId(userId);
         profileRepository.deleteByUserId(userId);
-        redisTemplate.delete("mealplans:" + userId);
+    }
+
+    private void lockOwner(Long owner) {
+        jdbc.query("select pg_advisory_xact_lock(hashtextextended('medirag-health:' || cast(? as text), 0))",rs -> null,owner);
+    }
+
+    private org.springframework.data.domain.PageRequest pageRequest(int page,int size) {
+        if (page < 0 || page > 10000 || size < 1 || size > 100)
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST);
+        return org.springframework.data.domain.PageRequest.of(page,size);
     }
 
     // ── Helpers ─────────────────────────────────────────────────────────────

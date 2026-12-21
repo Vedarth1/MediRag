@@ -32,6 +32,7 @@ public class DocumentConversationService {
     private final WorkspaceAdmission admission;
     private final TransactionTemplate transaction;
     private final ObjectMapper mapper;
+    private final DocumentRequestRepository requests;
     @org.springframework.beans.factory.annotation.Autowired
     private WorkspaceQuota quota;
     @org.springframework.beans.factory.annotation.Value("${workspace.max-active-inferences:2}")
@@ -102,11 +103,34 @@ public class DocumentConversationService {
 
     // External model and extraction calls occur outside a database transaction. Claim and finish are fenced.
     public Turn ask(Long id, Ask request, String authHeader) {
+        return ask(id,request,authHeader,null);
+    }
+
+    public Turn ask(Long id, Ask request, String authHeader, String requestKey) {
+        if (requestKey != null && !requestKey.matches("[A-Za-z0-9_-]{1,80}"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid Idempotency-Key");
+        String question = request.question().strip();
+        Mode mode = request.mode() == null ? Mode.AUTO : request.mode();
+        String fingerprint = requestKey == null ? null : fingerprint(question,mode);
         Long owner = owner(authHeader);
         String token = UUID.randomUUID().toString();
         Work work = Objects.requireNonNull(transaction.execute(status -> {
             admission.lock(owner);
             DocumentConversation conversation = lockOwned(id, owner);
+            if (requestKey != null) {
+                var prior = requests.findByConversationIdAndRequestKey(id,requestKey);
+                if (prior.isPresent()) {
+                    DocumentRequest reservation = prior.get();
+                    if (!fingerprint.equals(reservation.getFingerprint()))
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,"Idempotency key was used for a different request");
+                    if (reservation.getTurnId() == null)
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,"Request already admitted; its outcome is unavailable or still processing");
+                    DocumentTurn previous = turns.findByIdAndConversationId(reservation.getTurnId(),id)
+                            .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,"Request outcome unavailable"));
+                    return new Work(List.of(),List.of(),null,response(previous));
+                }
+                if (requests.countByConversationId(id) >= 200) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Request limit");
+            }
             if (conversation.getActiveToken() != null && conversation.getActiveSince() != null
                     && conversation.getActiveSince().isAfter(LocalDateTime.now().minusMinutes(5))) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Conversation already processing a question");
@@ -118,7 +142,7 @@ public class DocumentConversationService {
             if (quota != null) {
                 boolean images = documents.stream().anyMatch(doc -> "IMAGE".equals(doc.getPipeline()));
                 // AUTO may invoke vision when retrieval has no text; reserve the upper bound.
-                quota.query(owner, request.mode() == Mode.VISUAL || (request.mode() != Mode.TEXT && images));
+                quota.query(owner, mode == Mode.VISUAL || (mode != Mode.TEXT && images));
             }
             List<DocumentAnswerService.History> recent = new ArrayList<>(turns.findTop5ByConversationIdOrderByIdDesc(id).stream()
                     .map(t -> new DocumentAnswerService.History(t.getQuestion(), t.getAnswer())).toList());
@@ -126,11 +150,20 @@ public class DocumentConversationService {
             conversation.setCancelRequested(false);
             conversation.setActiveToken(token);
             conversation.setActiveSince(LocalDateTime.now());
-            return new Work(documents, recent);
+            Long reservationId = null;
+            if (requestKey != null) {
+                DocumentRequest reservation = new DocumentRequest();
+                reservation.setConversation(conversation);
+                reservation.setRequestKey(requestKey);
+                reservation.setFingerprint(fingerprint);
+                reservationId = requests.save(reservation).getId();
+            }
+            return new Work(documents, recent, reservationId, null);
         }));
+        if (work.replay() != null) return work.replay();
         boolean committed = false;
         try {
-            DocumentAnswerService.Result result = answers.answer(work.documents(), work.recent(), request.question().strip(), request.mode());
+            DocumentAnswerService.Result result = answers.answer(work.documents(), work.recent(), question, mode);
             if (quota != null && result.providerTokens() != null) {
                 transaction.executeWithoutResult(status -> {
                     admission.lock(owner);
@@ -144,7 +177,7 @@ public class DocumentConversationService {
                 readyDocuments(owner, conversation.getScanIds());
                 DocumentTurn turn = new DocumentTurn();
                 turn.setConversation(conversation);
-                turn.setQuestion(request.question().strip());
+                turn.setQuestion(question);
                 turn.setAnswer(result.answer());
                 turn.setOutcome(result.outcome());
                 turn.setCitationsJson(encode(result.citations()));
@@ -153,7 +186,12 @@ public class DocumentConversationService {
                 conversation.setActiveToken(null);
                 conversation.setActiveSince(null);
                 conversation.setCancelRequested(false);
-                return response(turns.save(turn));
+                DocumentTurn persisted = turns.save(turn);
+                if (work.reservationId() != null) {
+                    var reservation = requests.findById(work.reservationId()).orElseThrow();
+                    reservation.setTurnId(persisted.getId());
+                }
+                return response(persisted);
             }));
             committed = true;
             return saved;
@@ -176,7 +214,14 @@ public class DocumentConversationService {
         }
     }
 
-    private record Work(List<ScanUpload> documents, List<DocumentAnswerService.History> recent) {}
+    private record Work(List<ScanUpload> documents, List<DocumentAnswerService.History> recent, Long reservationId, Turn replay) {}
+
+    private String fingerprint(String question, Mode mode) {
+        try {
+            byte[] bytes = (mode.name() + "\n" + question).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
+    }
 
     private List<ScanUpload> readyDocuments(Long owner, List<Long> ids) {
         List<ScanUpload> documents = scans.findByPatientIdAndIdIn(owner, ids);

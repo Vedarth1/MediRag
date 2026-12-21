@@ -37,6 +37,7 @@ public class DiagnosticService {
     @org.springframework.beans.factory.annotation.Autowired
     private WorkspaceQuota quota;
     private final DocumentConversationRepository conversations;
+    private final org.springframework.transaction.support.TransactionTemplate transaction;
 
     @org.springframework.beans.factory.annotation.Value("${workspace.max-storage-bytes:209715200}")
     private long maxStorageBytes = 209715200L;
@@ -54,7 +55,6 @@ public class DiagnosticService {
 
     // ── Upload (entry point — same for both pipelines) ────────────────────
 
-    @Transactional
     public ScanUploadResponse uploadScan(MultipartFile file,
                                           String scanType,
                                           String authHeader) {
@@ -85,6 +85,11 @@ public class DiagnosticService {
 
         ScanUpload.ScanType requestedType = parseScanType(scanType);
         String digest = contentHash(file);
+        return transaction.execute(tx -> persistUpload(file,patientId,patientEmail,contentType,isReport,pipeline,requestedType,digest));
+    }
+
+    private ScanUploadResponse persistUpload(MultipartFile file, Long patientId, String patientEmail, String contentType,
+                                            boolean isReport, String pipeline, ScanUpload.ScanType requestedType, String digest) {
         admission.lock(patientId);
         var duplicate = scanRepository.findByPatientIdAndContentSha256AndScanType(patientId, digest, requestedType);
         if (duplicate.isPresent()) {
@@ -144,12 +149,16 @@ public class DiagnosticService {
         }
         // A conversation can contain excerpts and questions about this document. Remove the dependent history.
         conversations.deleteAll(conversations.findByOwnerAndDocument(patientId, scanId));
-        scan.setStatus(ScanUpload.ScanStatus.DELETE_PENDING);
+        if (scan.getStatus() != ScanUpload.ScanStatus.DELETE_PENDING) {
+            scan.setStatus(ScanUpload.ScanStatus.DELETE_PENDING);
+            scan.setDeletionRetryAt(null);
+            scan.setDeletionAttempts(0);
+        }
     }
 
     @Transactional(readOnly = true)
     public ScanUploadResponse getStatus(Long scanId, String authHeader) {
-        return toScanResponse(scanRepository.findByIdAndPatientId(scanId, extractUserId(authHeader))
+        return toScanResponse(scanRepository.findOwnedSummary(scanId, extractUserId(authHeader))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)));
     }
 
@@ -173,9 +182,9 @@ public class DiagnosticService {
         if (page < 0 || size < 1 || size > 50 || page > 10000) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         Long owner = extractUserId(authHeader);
         var pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "uploadedAt", "id"));
-        if (status == null || status.isBlank()) return scanRepository.findByPatientId(owner, pageable).map(this::toScanResponse);
+        if (status == null || status.isBlank()) return scanRepository.findOwnedSummaries(owner,pageable).map(this::toScanResponse);
         try {
-            return scanRepository.findByPatientIdAndStatus(owner, ScanUpload.ScanStatus.valueOf(status.toUpperCase(java.util.Locale.ROOT)), pageable)
+            return scanRepository.findOwnedSummariesByStatus(owner, ScanUpload.ScanStatus.valueOf(status.toUpperCase(java.util.Locale.ROOT)),pageable)
                     .map(this::toScanResponse);
         } catch (IllegalArgumentException ex) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST); }
     }
@@ -202,7 +211,7 @@ public class DiagnosticService {
         }
     }
 
-    static boolean retryable(ScanUpload scan) {
+    static boolean retryable(ScanMetadata scan) {
         return scan.getStatus() == ScanUpload.ScanStatus.FAILED && scan.attempts() < MAX_ATTEMPTS
                 && !"INVALID_DOCUMENT".equals(scan.getFailureCode());
     }
@@ -219,9 +228,10 @@ public class DiagnosticService {
 
     // ── Existing read endpoints — unchanged ───────────────────────────────
 
-    public List<ScanUploadResponse> getMyScan(String authHeader) {
+    public List<ScanUploadResponse> getMyScan(String authHeader,int page,int size) {
+        if (page < 0 || page > 10000 || size < 1 || size > 100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         Long patientId = extractUserId(authHeader);
-        return scanRepository.findByPatientIdOrderByUploadedAtDesc(patientId)
+        return scanRepository.findOwnedSummaryList(patientId,PageRequest.of(page,size))
                 .stream().map(this::toScanResponse).collect(Collectors.toList());
     }
 
@@ -292,7 +302,7 @@ public class DiagnosticService {
         catch (Exception e) { return ScanUpload.ScanType.XRAY; }
     }
 
-    private ScanUploadResponse toScanResponse(ScanUpload s) {
+    private ScanUploadResponse toScanResponse(ScanMetadata s) {
         return ScanUploadResponse.builder()
                 .id(s.getId())
                 .fileName(s.getFileName())

@@ -25,6 +25,9 @@ public class OpenAIChatService {
     @Value("${openai.model}")
     private String model;
 
+    @Value("${openai.allow-external-private:false}")
+    private boolean allowExternal;
+
     private final RestTemplate restTemplate = new org.springframework.boot.web.client.RestTemplateBuilder()
             .setConnectTimeout(java.time.Duration.ofSeconds(5))
             .setReadTimeout(java.time.Duration.ofSeconds(30)).build();
@@ -49,7 +52,8 @@ public class OpenAIChatService {
      */
     public String chat(List<ChatMessage> history, String newUserMessage) {
 
-        if (apiKey == null || apiKey.isBlank()) return getFallbackResponse();
+        if (apiKey == null || apiKey.isBlank() || model == null || model.isBlank()
+                || !PrivateProviderPolicy.permitted(apiUrl,allowExternal)) return getFallbackResponse();
 
         // Build the messages array: system + full history + new message
         List<Map<String, String>> messages = new ArrayList<>();
@@ -79,18 +83,12 @@ public class OpenAIChatService {
         headers.setBearerAuth(apiKey);
 
         try {
-            ResponseEntity<Map> response = restTemplate.postForEntity(
-                apiUrl,
-                new HttpEntity<>(requestBody, headers),
-                Map.class
-            );
-
-            List<Map<String, Object>> choices =
-                (List<Map<String, Object>>) response.getBody().get("choices");
-            Map<String, Object> message =
-                (Map<String, Object>) choices.get(0).get("message");
-
-            return (String) message.get("content");
+            var response = restTemplate.postForObject(apiUrl,new HttpEntity<>(requestBody,headers),com.fasterxml.jackson.databind.JsonNode.class);
+            if (response == null) return getFallbackResponse();
+            var content = response.path("choices").path(0).path("message").path("content");
+            if (!content.isTextual() || content.asText().isBlank() || content.asText().length() > 8000)
+                return getFallbackResponse();
+            return content.asText();
 
         } catch (Exception e) {
             log.error("Chat provider failed");

@@ -9,7 +9,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
-import java.util.Base64;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -41,9 +40,6 @@ public class MinioService {
     @Value("${minio.presigned-expiry-minutes:15}")
     private int presignedExpiryMinutes;
 
-    @Value("${minio.public-url:http://localhost:9000}")
-    private String publicUrl;
-
     @PostConstruct
     public void init() {
         log.info("MinioService init — endpoint={}, presignedEndpoint={}, scanBucket={}, reportBucket={}",
@@ -53,6 +49,9 @@ public class MinioService {
         this.uploadClient = MinioClient.builder()
                 .endpoint(endpoint)
                 .credentials(accessKey, secretKey)
+                .httpClient(new okhttp3.OkHttpClient.Builder().connectTimeout(5,TimeUnit.SECONDS)
+                        .readTimeout(30,TimeUnit.SECONDS).writeTimeout(30,TimeUnit.SECONDS)
+                        .callTimeout(90,TimeUnit.SECONDS).retryOnConnectionFailure(false).build())
                 .build();
 
         // Presigned client (uses http://localhost:9000)
@@ -85,7 +84,7 @@ public class MinioService {
             } catch (Exception e) {
                 log.warn("Bucket initialization attempt {} of {} failed", attempt, maxRetries);
                 if (attempt < maxRetries) {
-                    try { Thread.sleep(3000L * attempt); }
+                    try { Thread.sleep(Math.min(12000L, 1000L << (attempt - 1)) + java.util.concurrent.ThreadLocalRandom.current().nextLong(250)); }
                     catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw new IllegalStateException("Storage initialization interrupted"); }
                 } else {
                     throw new IllegalStateException("Storage initialization failed");
@@ -138,20 +137,6 @@ public class MinioService {
         } catch (Exception e) {
             log.error("Failed to generate presigned URL");
             throw new RuntimeException("Failed to generate access URL");
-        }
-    }
-
-    public String getBase64Encoded(String objectName) {
-        try (InputStream stream = uploadClient.getObject(
-                GetObjectArgs.builder()
-                        .bucket(scanBucket)
-                        .object(objectName)
-                        .build())) {
-            byte[] bytes = stream.readAllBytes();
-            return Base64.getEncoder().encodeToString(bytes);
-        } catch (Exception e) {
-            log.error("Failed to read file from MinIO");
-            throw new RuntimeException("Failed to read file from storage");
         }
     }
 

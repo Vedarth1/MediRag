@@ -24,6 +24,7 @@ public class DocumentConversation {
             indexes = @Index(name = "idx_document_conversation_scan", columnList = "scan_id"))
     @Column(name = "scan_id", nullable = false)
     @OrderColumn(name = "position")
+    @org.hibernate.annotations.BatchSize(size = 50)
     private List<Long> scanIds = new ArrayList<>();
 
     @OneToMany(mappedBy = "conversation", cascade = CascadeType.REMOVE, orphanRemoval = true)

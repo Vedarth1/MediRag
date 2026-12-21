@@ -14,18 +14,45 @@ import jakarta.persistence.LockModeType;
 import java.util.Optional;
 
 public interface ScanUploadRepository extends JpaRepository<ScanUpload, Long> {
-    List<ScanUpload> findByPatientIdOrderByUploadedAtDesc(Long patientId);
+    interface SummaryView extends com.medirag.diagnostic_service.dto.ScanMetadata {}
+
+    String SUMMARY = """
+        select s.id as id,s.fileName as fileName,s.scanType as scanType,s.status as status,s.uploadedAt as uploadedAt,
+               s.contentType as contentType,s.fileSizeBytes as fileSizeBytes,s.pipeline as pipeline,
+               s.analysisStartedAt as analysisStartedAt,s.analysisAttempts as analysisAttempts,s.failureCode as failureCode,
+               s.indexedChunks as indexedChunks,s.extractionState as extractionState,s.pageManifest as pageManifest
+        from ScanUpload s
+        """;
+
+    @Query(SUMMARY + " where s.patientId = :owner order by s.uploadedAt desc,s.id desc")
+    List<SummaryView> findOwnedSummaryList(@Param("owner") Long owner,Pageable page);
+
+    @Query(value=SUMMARY+" where s.patientId = :owner",countQuery="select count(s) from ScanUpload s where s.patientId = :owner")
+    Page<SummaryView> findOwnedSummaries(@Param("owner") Long owner,Pageable page);
+
+    @Query(value=SUMMARY+" where s.patientId = :owner and s.status = :status",countQuery="select count(s) from ScanUpload s where s.patientId = :owner and s.status = :status")
+    Page<SummaryView> findOwnedSummariesByStatus(@Param("owner") Long owner,@Param("status") ScanUpload.ScanStatus status,Pageable page);
+
+    @Query(SUMMARY+" where s.id = :id and s.patientId = :owner")
+    Optional<SummaryView> findOwnedSummary(@Param("id") Long id,@Param("owner") Long owner);
     Optional<ScanUpload> findByIdAndPatientId(Long id, Long patientId);
     Optional<ScanUpload> findByPatientIdAndContentSha256AndScanType(Long patientId, String contentSha256, ScanUpload.ScanType scanType);
-    Page<ScanUpload> findByPatientId(Long patientId, Pageable pageable);
-    Page<ScanUpload> findByPatientIdAndStatus(Long patientId, ScanUpload.ScanStatus status, Pageable pageable);
     long countByPatientIdAndStatusIn(Long patientId, List<ScanUpload.ScanStatus> statuses);
     List<ScanUpload> findByPatientIdAndIdIn(Long patientId, List<Long> ids);
 
     @Query("select coalesce(sum(s.fileSizeBytes),0) from ScanUpload s where s.patientId=:owner")
     Long totalStorage(@Param("owner") Long owner);
 
-    List<ScanUpload> findByStatusOrderByUploadedAtAsc(ScanUpload.ScanStatus status, Pageable page);
+    @Query("""
+        select s from ScanUpload s where s.status = :pending and
+        (select count(a.id) from ScanUpload a where a.patientId = s.patientId and a.status = :active) < :perOwner
+        order by s.uploadedAt,s.id
+        """)
+    List<ScanUpload> findClaimable(@Param("pending") ScanUpload.ScanStatus pending,
+            @Param("active") ScanUpload.ScanStatus active,@Param("perOwner") int perOwner,Pageable page);
+
+    @Query("select s from ScanUpload s where s.status = :status and (s.deletionRetryAt is null or s.deletionRetryAt <= :now) order by s.uploadedAt,s.id")
+    List<ScanUpload> findDueDeletes(@Param("status") ScanUpload.ScanStatus status,@Param("now") LocalDateTime now,Pageable page);
 
     @Modifying
     @Query("""

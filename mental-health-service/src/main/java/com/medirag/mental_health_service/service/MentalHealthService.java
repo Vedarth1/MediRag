@@ -15,7 +15,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -29,6 +28,12 @@ public class MentalHealthService {
     private final JwtUtil jwtUtil;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
+    private final org.springframework.transaction.support.TransactionTemplate transaction;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Value("${chat.max-active-inferences:2}")
+    private int maxActiveInferences = 2;
+    private static final java.time.Duration CLAIM_TIMEOUT = java.time.Duration.ofMinutes(2);
+    private static final String RESOURCE_CACHE = "mental:resources:v2:default";
 
     @Value("${cache.resources-ttl-minutes:60}")
     private long resourcesTtlMinutes;
@@ -50,122 +55,128 @@ public class MentalHealthService {
                 .build();
 
         ChatSession saved = sessionRepository.save(session);
-        return toSessionResponse(saved);
+        return ChatSessionResponse.builder().id(saved.getId()).title(saved.getTitle()).isActive(saved.getIsActive())
+                .createdAt(saved.getCreatedAt()).lastMessageAt(saved.getLastMessageAt()).messageCount(0).build();
     }
 
     // ── Send Message and Get AI Reply ───────────────────────────────────────
 
-    @Transactional
     public ChatReply sendMessage(Long sessionId, String userMessage, String authHeader) {
         Long userId = extractUserId(authHeader);
+        String token = java.util.UUID.randomUUID().toString();
+        Context context = transaction.execute(status -> {
+            jdbc.query("select pg_advisory_xact_lock(hashtextextended('medirag-mental:' || cast(? as text), 0))",rs -> null,userId);
+            ChatSession session = lockSession(sessionId, userId);
+            if (!session.getIsActive()) throw conflict("This chat session has been closed");
+            LocalDateTime now = LocalDateTime.now();
+            if (session.getActiveRequestToken() != null && session.getActiveRequestSince() != null
+                    && session.getActiveRequestSince().isAfter(now.minus(CLAIM_TIMEOUT))) {
+                throw conflict("Chat session already processing a message");
+            }
+            if (sessionRepository.countByUserIdAndActiveRequestSinceAfter(userId,now.minus(CLAIM_TIMEOUT)) >= maxActiveInferences)
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS,"Chat inference concurrency limit");
+            session.setActiveRequestToken(token);
+            session.setActiveRequestSince(now);
+            List<ChatMessage> history = new java.util.ArrayList<>(messageRepository.findTop12BySessionIdOrderBySentAtDescIdDesc(sessionId));
+            java.util.Collections.reverse(history);
+            return new Context(history, messageRepository.countBySessionId(sessionId));
+        });
 
-        // Verify session belongs to this user
-        ChatSession session = sessionRepository.findOwnedForUpdate(sessionId, userId)
-                .orElseThrow(() -> new RuntimeException("Chat session not found"));
-
-        if (!session.getIsActive()) {
-            throw new RuntimeException("This chat session has been closed");
+        boolean committed = false;
+        try {
+            // Provider latency must never hold a database transaction or row lock.
+            String aiReply = openAIChatService.chat(context.history(), userMessage);
+            ChatReply result = transaction.execute(status -> {
+                ChatSession session = lockSession(sessionId, userId);
+                if (!token.equals(session.getActiveRequestToken())) throw conflict("Chat request expired");
+                ChatMessage user = messageRepository.save(ChatMessage.builder().session(session)
+                        .role("user").content(userMessage).build());
+                ChatMessage assistant = messageRepository.save(ChatMessage.builder().session(session)
+                        .role("assistant").content(aiReply).build());
+                session.setLastMessageAt(LocalDateTime.now());
+                session.setActiveRequestToken(null);
+                session.setActiveRequestSince(null);
+                return ChatReply.builder().sessionId(sessionId).userMessage(toMessageResponse(user))
+                        .assistantReply(toMessageResponse(assistant)).totalMessages(Math.toIntExact(context.count()+2)).build();
+            });
+            committed = true;
+            return result;
+        } finally {
+            if (!committed) {
+                try {
+                    transaction.executeWithoutResult(status -> sessionRepository.findOwnedForUpdate(sessionId,userId)
+                            .filter(s -> token.equals(s.getActiveRequestToken())).ifPresent(s -> {
+                                s.setActiveRequestToken(null);
+                                s.setActiveRequestSince(null);
+                            }));
+                } catch (RuntimeException ex) {
+                    log.warn("Chat claim cleanup failed; lease provides recovery");
+                }
+            }
         }
+    }
 
-        // Only recent messages enter the provider context; count separately for the API response.
-        List<ChatMessage> history = new java.util.ArrayList<>(messageRepository.findTop12BySessionIdOrderBySentAtDescIdDesc(sessionId));
-        java.util.Collections.reverse(history);
-        long messageCount = messageRepository.countBySessionId(sessionId);
+    private record Context(List<ChatMessage> history, long count) {}
 
-        // Call OpenAI with history + new message
-        String aiReply = openAIChatService.chat(history, userMessage);
+    private ChatSession lockSession(Long id, Long owner) {
+        return sessionRepository.findOwnedForUpdate(id,owner)
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+    }
 
-        // Save user's message
-        ChatMessage userMsg = ChatMessage.builder()
-                .session(session)
-                .role("user")
-                .content(userMessage)
-                .build();
-        ChatMessage savedUser = messageRepository.save(userMsg);
-
-        // Save AI's reply
-        ChatMessage assistantMsg = ChatMessage.builder()
-                .session(session)
-                .role("assistant")
-                .content(aiReply)
-                .build();
-        ChatMessage savedAssistant = messageRepository.save(assistantMsg);
-
-        // Update session timestamp
-        session.setLastMessageAt(LocalDateTime.now());
-        sessionRepository.save(session);
-
-        return ChatReply.builder()
-                .sessionId(sessionId)
-                .userMessage(toMessageResponse(savedUser))
-                .assistantReply(toMessageResponse(savedAssistant))
-                .totalMessages(Math.toIntExact(messageCount + 2))  // history + user + assistant
-                .build();
+    private org.springframework.web.server.ResponseStatusException conflict(String reason) {
+        return new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, reason);
     }
 
     @Transactional
     public void deleteSession(Long sessionId, String authHeader) {
-        ChatSession session = sessionRepository.findOwnedForUpdate(sessionId, extractUserId(authHeader))
+        Long owner = extractUserId(authHeader);
+        lockSession(sessionId,owner);
+        messageRepository.deleteForSession(sessionId);
+        sessionRepository.deleteOwned(sessionId,owner);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ChatSessionResponse> getMySessions(String authHeader, int page, int size) {
+        return sessionRepository.findSummaries(extractUserId(authHeader), pageRequest(page,size)).stream()
+                .map(s -> ChatSessionResponse.builder().id(s.getId()).title(s.getTitle()).isActive(s.getIsActive())
+                        .createdAt(s.getCreatedAt()).lastMessageAt(s.getLastMessageAt())
+                        .messageCount(Math.toIntExact(s.getMessageCount())).build()).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ChatMessageResponse> getSessionMessages(Long sessionId, String authHeader, int page, int size) {
+        Long owner = extractUserId(authHeader);
+        sessionRepository.findByIdAndUserId(sessionId,owner)
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
-        sessionRepository.delete(session);
+        return messageRepository.findOwnedMessages(sessionId,owner,pageRequest(page,size)).stream()
+                .map(this::toMessageResponse).toList();
     }
 
-    // ── Get All Sessions ────────────────────────────────────────────────────
-
-    public List<ChatSessionResponse> getMySessions(String authHeader) {
-        Long userId = extractUserId(authHeader);
-        return sessionRepository.findByUserIdOrderByLastMessageAtDesc(userId)
-                .stream()
-                .map(this::toSessionResponse)
-                .collect(Collectors.toList());
-    }
-
-    // ── Get Messages in a Session ───────────────────────────────────────────
-
-    public List<ChatMessageResponse> getSessionMessages(Long sessionId, String authHeader) {
-        Long userId = extractUserId(authHeader);
-
-        // Ownership check
-        sessionRepository.findByIdAndUserId(sessionId, userId)
-                .orElseThrow(() -> new RuntimeException("Chat session not found"));
-
-        return messageRepository.findBySessionIdOrderBySentAtAsc(sessionId)
-                .stream()
-                .map(this::toMessageResponse)
-                .collect(Collectors.toList());
+    private org.springframework.data.domain.PageRequest pageRequest(int page,int size) {
+        if (page < 0 || page > 10000 || size < 1 || size > 100)
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST);
+        return org.springframework.data.domain.PageRequest.of(page,size);
     }
 
     // ── Relaxation Resources with Redis Cache ───────────────────────────────
 
-    public List<ResourceResponse> getResources(String category) {
-        String cacheKey = "resources:" + (category != null ? category.toLowerCase() : "all");
-
-        // Cache-Aside — resources rarely change so TTL is 60 minutes
-        String cached = redisTemplate.opsForValue().get(cacheKey);
-        if (cached != null) {
+    public List<ResourceResponse> getResources(String category, int page, int size) {
+        var paging = pageRequest(page,size).withSort(org.springframework.data.domain.Sort.by("id"));
+        boolean cacheable = category == null && page == 0 && size == 50;
+        if (cacheable) {
             try {
-                return objectMapper.readValue(cached,
-                        objectMapper.getTypeFactory()
-                                .constructCollectionType(List.class, ResourceResponse.class));
-            } catch (Exception ignored) {}
+                String cached = redisTemplate.opsForValue().get(RESOURCE_CACHE);
+                if (cached != null) return objectMapper.readValue(cached,
+                        objectMapper.getTypeFactory().constructCollectionType(List.class,ResourceResponse.class));
+            } catch (Exception ignored) { /* Public data can always be read from PostgreSQL. */ }
         }
-
-        List<Resource> resources = (category != null)
-                ? resourceRepository.findByCategory(category.toLowerCase())
-                : resourceRepository.findAll();
-
-        List<ResourceResponse> response = resources.stream()
-                .map(this::toResourceResponse)
-                .collect(Collectors.toList());
-
-        try {
-            redisTemplate.opsForValue().set(
-                    cacheKey,
-                    objectMapper.writeValueAsString(response),
-                    resourcesTtlMinutes, TimeUnit.MINUTES
-            );
-        } catch (Exception ignored) {}
-
+        List<Resource> resources = category == null ? resourceRepository.findAllByOrderByIdAsc(paging)
+                : resourceRepository.findByCategory(category.toLowerCase(java.util.Locale.ROOT),paging);
+        List<ResourceResponse> response = resources.stream().map(this::toResourceResponse).toList();
+        if (cacheable) {
+            try { redisTemplate.opsForValue().set(RESOURCE_CACHE,objectMapper.writeValueAsString(response),
+                    resourcesTtlMinutes,TimeUnit.MINUTES); } catch (Exception ignored) {}
+        }
         return response;
     }
 
@@ -173,17 +184,6 @@ public class MentalHealthService {
 
     private Long extractUserId(String authHeader) {
         return jwtUtil.extractUserId(authHeader.replace("Bearer ", ""));
-    }
-
-    private ChatSessionResponse toSessionResponse(ChatSession s) {
-        return ChatSessionResponse.builder()
-                .id(s.getId())
-                .title(s.getTitle())
-                .isActive(s.getIsActive())
-                .createdAt(s.getCreatedAt())
-                .lastMessageAt(s.getLastMessageAt())
-                .messageCount(s.getMessages().size())
-                .build();
     }
 
     private ChatMessageResponse toMessageResponse(ChatMessage m) {
